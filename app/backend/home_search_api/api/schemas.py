@@ -21,6 +21,7 @@ class ListingQuery(BaseModel):
     min_bedrooms: int | None = Field(default=None, ge=0, le=20)
     keyword: str | None = Field(default=None, max_length=100)
     target_budget: int | None = Field(default=None, ge=1, le=MAX_PRICE)
+    near: str | None = Field(default=None, max_length=100)
     sort: SortKey = "relevance"
     page: int = Field(default=1, ge=1)
     page_size: int = Field(default=6, ge=1, le=50)
@@ -46,7 +47,10 @@ class ListingOut(_Camel):
     description: str
     score: float
     budget_fit: float | None
+    budget_delta: float | None
     recency: float
+    proximity: float | None
+    distance_miles: float | None
     also_listed_on: list[str]
 
 

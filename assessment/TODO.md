@@ -2,7 +2,7 @@
 
 Open questions, decisions and ideas from exploring the assessment (started 2026-12-16). A question stays open until it is confirmed. When one is answered, move it to **Decided** with the answer.
 
-Sources: `TASK.md`, `APP.md`, `sample_listings.json`, `home-search-demo.html`.
+Sources: `TASK.md`, `APP.md`, `../data/sample_listings.json`, `home-search-demo.html`.
 
 ## Open
 
@@ -42,6 +42,7 @@ Sources: `TASK.md`, `APP.md`, `sample_listings.json`, `home-search-demo.html`.
   - without a target: "Based on recency only. Add a target budget to rank by price fit."
 - The API returns `score`, `budgetFit` and `recency` (the latter two are `null` when not applicable), so the UI can show the breakdown and the scoring is transparent.
 - The weights were not raised to compensate for the stale sample data, because that would undo D2's production-realistic intent.
+- **Superseded in part by D9:** the budget-fit curve and the single 0.7 / 0.3 rule are replaced. The breakdown hint gains the budget direction and the distance.
 
 ### D4. Add recent demo listing data (2026-12-16); details accepted in D7
 - **Decision:** add more recent dummy listings so the app feels real, with recency (D2) and pagination visibly working.
@@ -100,8 +101,37 @@ The user accepted the suggested defaults for the remaining open questions. They 
   - each component is self-contained (manifest, lockfile, Makefile or scripts, README, `.env.example`, `.gitignore`, tests) and runnable from its own folder
   - the root `Makefile` only delegates
 - The Python package is `home_search_api`, which avoids an `app/backend/app/` path.
-- **Temporary exception (user decision):** seed data stays in the root (`sample_listings.json`, `data/demo_listings.json`), and the backend reads it through `HS_SAMPLE_PATH` and `HS_DEMO_PATH`. Refactor after the MVP (see "Post-MVP refactors").
+- **Temporary exception (user decision):** seed data stays in the root `data/` folder (`data/sample_listings.json`, `data/demo_listings.json`), and the backend reads it through `HS_SAMPLE_PATH` and `HS_DEMO_PATH`. Refactor after the MVP (see "Post-MVP refactors").
 - Captured in `add-listing-data` design D-0, the change 3 design D-8, the split-readiness checks in the tasks, and `CLAUDE.md`.
+
+### D9. Relevance v2: asymmetric budget fit, tolerance band, location proximity (2026-12-16)
+- **Decision:** change `refine-relevance-scoring`. It replaces the budget-fit curve and the weights of D3. Recency (D2) stays the same.
+- **Budget fit:** `delta = (price - target) / target`.
+  - `fit = 1` for -3% <= delta <= 0 (the band; checked with integers).
+  - Over the target: falls linearly to 0 at +30%.
+  - Under the band: falls linearly to 0 at -60%.
+  - Constants: `BUDGET_BAND = 0.03`, `OVER_TOLERANCE = 0.30`, `UNDER_TOLERANCE = 0.60`.
+  - The API returns `budgetDelta` (signed, 3 decimals) so the card can say "12% over target".
+- **Location:** a new optional `near` parameter takes a 5-digit zip or a city name (case-insensitive). It ranks and never filters.
+  - The anchor is the mean latitude and longitude of all canonical listings in that zip or city, whatever the other filters are. No outside geo data.
+  - `proximity = 0.5 ^ (distanceMiles / 5)`, haversine distance. The API returns `proximity` and `distanceMiles`.
+  - An unknown `near` returns 400 `unknown_location`.
+- **Weights per active signal** (each row sums to 1):
+
+  | Signals | budgetFit | proximity | recency |
+  |---|---|---|---|
+  | none | – | – | 1.0 |
+  | targetBudget | 0.7 | – | 0.3 |
+  | near | – | 0.7 | 0.3 |
+  | both | 0.5 | 0.3 | 0.2 |
+
+- **Validation:** a `targetBudget` outside the given `minPrice`–`maxPrice` returns 400 `target_budget_outside_range`. The check runs right after `invalid_price_range`. The client checks it too.
+- **Trade-offs:**
+  - Every listing beyond a tolerance ties at fit 0, and recency and proximity order them.
+  - A zip with one listing puts the anchor on that home.
+  - The anchor moves slightly when the data is reseeded.
+  - The recency weight was still not raised for the stale sample data (D3).
+- **Checked:** `make lint test build check-secrets` passes (280 backend and 170 frontend tests).
 
 ## Phase 1 acceptance check (2026-12-16)
 
@@ -148,7 +178,7 @@ Not gaps, but worth doing next:
 - Recompute canonical flags only for affected groups at ingest.
 
 ### Post-MVP refactors
-- **Move seed data into the backend:** relocate `data/demo_listings.json` and a copy of `sample_listings.json` into `app/backend/data/`, point the `HS_SAMPLE_PATH` and `HS_DEMO_PATH` defaults there, and decide whether the root keeps the assessment file only as a reference. This removes the last cross-component reference before a repo split.
+- **Move seed data into the backend:** relocate `data/demo_listings.json` and `data/sample_listings.json` into `app/backend/data/`, point the `HS_SAMPLE_PATH` and `HS_DEMO_PATH` defaults there, and decide whether the root keeps a copy of the sample file as a reference. This removes the last cross-component reference before a repo split.
 - **Generated API types:** export the backend OpenAPI schema (`app/backend/openapi.json`) and generate the frontend's TypeScript types from it, instead of mirroring them by hand. This keeps the contract in sync across separate repos.
 - **Per-component CI and CLAUDE.md:** a CI workflow and a short `CLAUDE.md` per component, so each one carries its own guidance after the split.
 

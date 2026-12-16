@@ -33,6 +33,7 @@ describe("validateDraft", () => {
         minBedrooms: "3",
         keyword: "  metro ",
         targetBudget: "450000",
+        near: " 22180 ",
       }),
     );
     expect(result).toEqual({
@@ -44,6 +45,7 @@ describe("validateDraft", () => {
         minBedrooms: 3,
         keyword: "metro",
         targetBudget: 450000,
+        near: "22180",
       },
     });
   });
@@ -54,6 +56,37 @@ describe("validateDraft", () => {
       ok: false,
       errors: { minPrice: "Minimum price must not exceed the maximum price." },
     });
+  });
+
+  it("rejects a target budget above the maximum price", () => {
+    const result = validateDraft(draft({ maxPrice: "400000", targetBudget: "500000" }));
+    expect(result).toEqual({
+      ok: false,
+      errors: { targetBudget: "Target budget must lie within the price range." },
+    });
+  });
+
+  it("rejects a target budget below the minimum price", () => {
+    const result = validateDraft(draft({ minPrice: "600000", targetBudget: "500000" }));
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(Object.keys(result.errors)).toEqual(["targetBudget"]);
+  });
+
+  it("accepts a target budget on a bound", () => {
+    expect(validateDraft(draft({ minPrice: "500000", targetBudget: "500000" })).ok).toBe(true);
+    expect(validateDraft(draft({ maxPrice: "500000", targetBudget: "500000" })).ok).toBe(true);
+  });
+
+  it("reports only the inverted range when the range itself is wrong", () => {
+    const result = validateDraft(draft({ minPrice: "600000", maxPrice: "400000", targetBudget: "500000" }));
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(Object.keys(result.errors)).toEqual(["minPrice"]);
+  });
+
+  it("rejects a location over 100 characters", () => {
+    const result = validateDraft(draft({ near: "x".repeat(101) }));
+    expect(result).toEqual({ ok: false, errors: { near: "Location is too long." } });
+    expect(validateDraft(draft({ near: "x".repeat(100) })).ok).toBe(true);
   });
 
   it("accepts equal bounds", () => {
@@ -88,13 +121,21 @@ describe("validateDraft", () => {
   });
 
   it("treats whitespace-only text as empty", () => {
-    expect(validateDraft(draft({ city: "  ", keyword: "   " }))).toEqual({ ok: true, values: {} });
+    expect(validateDraft(draft({ city: "  ", keyword: "   ", near: " " }))).toEqual({ ok: true, values: {} });
   });
 });
 
 describe("draftFromFilters", () => {
   it("round-trips through validateDraft", () => {
-    const filters = { city: "Vienna", minPrice: 1, maxPrice: 2, minBedrooms: 3, keyword: "pool", targetBudget: 4 };
+    const filters = {
+      city: "Vienna",
+      minPrice: 1,
+      maxPrice: 5,
+      minBedrooms: 3,
+      keyword: "pool",
+      targetBudget: 4,
+      near: "22180",
+    };
     const result = validateDraft(draftFromFilters(filters));
     expect(result).toEqual({ ok: true, values: filters });
     expect(draftFromFilters({})).toEqual(EMPTY_DRAFT);

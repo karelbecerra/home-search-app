@@ -18,6 +18,7 @@ export const EMPTY_DRAFT: FilterDraft = {
   minBedrooms: "",
   keyword: "",
   targetBudget: "",
+  near: "",
 };
 
 /** Digits, optionally grouped with commas ("500,000"). Returns null when not a whole number. */
@@ -70,6 +71,10 @@ export function validateDraft(draft: FilterDraft): ValidationResult {
     errors.keyword = `Use at most ${LIMITS.maxTextLength} characters.`;
   else if (keyword) values.keyword = keyword;
 
+  const near = draft.near.trim();
+  if (near.length > LIMITS.maxTextLength) errors.near = "Location is too long.";
+  else if (near) values.near = near;
+
   const numeric = [
     ["minPrice", PRICE_RULE],
     ["maxPrice", PRICE_RULE],
@@ -88,6 +93,12 @@ export function validateDraft(draft: FilterDraft): ValidationResult {
     values.minPrice > values.maxPrice
   ) {
     errors.minPrice = "Minimum price must not exceed the maximum price.";
+  } else if (
+    values.targetBudget !== undefined &&
+    ((values.minPrice !== undefined && values.targetBudget < values.minPrice) ||
+      (values.maxPrice !== undefined && values.targetBudget > values.maxPrice))
+  ) {
+    errors.targetBudget = "Target budget must lie within the price range.";
   }
 
   return Object.keys(errors).length > 0 ? { ok: false, errors } : { ok: true, values };
@@ -103,5 +114,6 @@ export function draftFromFilters(filters: SearchFilters): FilterDraft {
     minBedrooms: text(filters.minBedrooms),
     keyword: text(filters.keyword),
     targetBudget: text(filters.targetBudget),
+    near: text(filters.near),
   };
 }

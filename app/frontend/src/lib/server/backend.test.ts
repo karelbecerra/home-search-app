@@ -66,6 +66,12 @@ describe("forward", () => {
     expect(t.logs).toContain("debug [proxy] dropped parameters: debug, apiKey");
   });
 
+  it("forwards the location parameter", async () => {
+    const t = setup(() => json(200, OK));
+    await forward("listings", request("?near=22180&debug=1"), ENV, t.fetchImpl, t.logger);
+    expect(Object.fromEntries(t.calls[0].url.searchParams)).toEqual({ near: "22180" });
+  });
+
   it("forwards nothing to the cities endpoint", async () => {
     const t = setup(() => json(200, { items: ["Vienna"] }));
     const res = await forward("cities", request("?city=Vienna"), ENV, t.fetchImpl, t.logger);

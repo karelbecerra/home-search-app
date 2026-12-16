@@ -4,15 +4,21 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository state
 
-Phase 1 was built incrementally as three OpenSpec changes, now archived in `openspec/changes/archive/`: `add-listing-data` (backend foundation, ingest, seed), then `add-listing-search-api` (search API, API-key security), then `add-search-ui` (Next.js UI, proxy, Phase 2 preview). Phase 1 is complete: the backend in `app/backend/` (data model, ingest, seed, `/health`, and the API-key protected search API `/v1/listings`, `/v1/cities`) and the Next.js UI in `app/frontend/` (search page, same-origin proxy, Phase 2 preview). The current requirements live in the main specs under `openspec/specs/` (`listing-ingestion`, `listing-search`, `api-access-control`, `search-api-proxy`, `search-ui`, `search-assistant-preview`). New work starts as a new change (`/opsx:propose`); `openspec list` shows active changes.
+Phase 1 was built incrementally as three OpenSpec changes, now archived in `openspec/changes/archive/`: `add-listing-data` (backend foundation, ingest, seed), then `add-listing-search-api` (search API, API-key security), then `add-search-ui` (Next.js UI, proxy, Phase 2 preview). A fourth change, `refine-relevance-scoring` (relevance v2: asymmetric budget fit with a tolerance band, the optional `near` location signal, a weights table, and the target-within-price-range check; `assessment/TODO.md` D9), is archived there too. Phase 1 is complete: the backend in `app/backend/` (data model, ingest, seed, `/health`, and the API-key protected search API `/v1/listings`, `/v1/cities`) and the Next.js UI in `app/frontend/` (search page, same-origin proxy, Phase 2 preview). The current requirements live in the main specs under `openspec/specs/` (`listing-ingestion`, `listing-search`, `api-access-control`, `search-api-proxy`, `search-ui`, `search-assistant-preview`). New work starts as a new change (`/opsx:propose`); `openspec list` shows active changes.
 
-- `TASK.md`: the implementation brief and binding scope. It covers Phase 1 end to end and the Phase 2 visual preview.
-- `APP.md`: the product problem and data model. Its search requirements are part of Phase 1.
-- `home-search-demo.html`: a single-file visual reference for look and layout.
-- `sample_listings.json`: the official assessment data. The backend seeds it into SQLite. Never edit it.
-- `data/demo_listings.json`: 42 recent demo listings (`listedDaysAgo` instead of `listedDate`), seeded alongside the sample data. See D4 in `TODO.md`.
-- `TODO.md`: open questions, confirmed decisions (D1, D2, …) and ideas for later. Read it before designing. When an open question gets answered, move it to Decided.
-- `PRINCIPLES.md`: Divide and Conquer, plus Incremental Development (see below).
+The assessment brief and planning docs live in `assessment/`:
+- `assessment/TASK.md`: the implementation brief and binding scope. It covers Phase 1 end to end and the Phase 2 visual preview.
+- `assessment/APP.md`: the product problem and data model. Its search requirements are part of Phase 1.
+- `assessment/home-search-demo.html`: a single-file visual reference for look and layout.
+- `assessment/TODO.md`: open questions, confirmed decisions (D1, D2, …) and ideas for later. Read it before designing. When an open question gets answered, move it to Decided.
+- `assessment/PRINCIPLES.md`: Divide and Conquer, plus Incremental Development (see below).
+- `assessment/RELEVANCE.md`: the relevance formula, examples and trade-offs in one page.
+
+Seed data lives in `data/`:
+- `data/sample_listings.json`: the official assessment data. The backend seeds it into SQLite. Never edit it.
+- `data/demo_listings.json`: 42 recent demo listings (`listedDaysAgo` instead of `listedDate`), seeded alongside the sample data. See D4 in `assessment/TODO.md`.
+
+Other root files:
 - `openspec/`: OpenSpec spec-driven workflow (`schema: spec-driven`). `openspec/specs/` holds the main specs, updated when a change is archived; `openspec/changes/archive/` keeps the archived changes with their proposals, designs and tasks.
 - `README.md` (root) and `app/backend/README.md`: setup, seeding, configuration and the duplicate-merging rule.
 
@@ -27,7 +33,8 @@ When you add or change commands or layout, update the Commands and Architecture 
 ## Repository layout (split-ready monorepo)
 
 ```
-./            assessment files and docs (TASK.md, APP.md, TODO.md, sample_listings.json, data/), openspec/, root Makefile
+./            README.md, CLAUDE.md, root Makefile, data/ (sample and demo listings), openspec/
+assessment/   brief and planning docs (TASK.md, APP.md, TODO.md, PRINCIPLES.md, RELEVANCE.md, home-search-demo.html)
 app/backend/  FastAPI service, Python package `home_search_api`   (future repo: home-search-api)
 app/frontend/ Next.js app                                          (future repo: home-search-web)
 ```
@@ -36,9 +43,9 @@ Each component must stay splittable into its own repository:
 - No imports or relative paths across components. They talk only over the HTTP API (`/v1`). The frontend keeps its own TypeScript mirror of the API types.
 - Each component is self-contained: its own manifest and lockfile, Makefile or `package.json` scripts, `README.md`, `.env.example`, `.gitignore` and tests, runnable from its own folder.
 - The root `Makefile` only delegates (`$(MAKE) -C app/backend …`, `pnpm --dir app/frontend …`) plus the cross-component `env` and `dev` targets.
-- Single known exception (temporary, until after the MVP): the backend seed reads the root `sample_listings.json` and `data/demo_listings.json` through `HS_SAMPLE_PATH` and `HS_DEMO_PATH`. Don't add other cross-boundary references.
+- Single known exception (temporary, until after the MVP): the backend seed reads `data/sample_listings.json` and `data/demo_listings.json` through `HS_SAMPLE_PATH` and `HS_DEMO_PATH`. Don't add other cross-boundary references.
 
-Full rules: `add-listing-data` design D-0 and `TODO.md` D8.
+Full rules: `add-listing-data` design D-0 and `assessment/TODO.md` D8.
 
 ## Commands
 
@@ -46,7 +53,7 @@ Backend (`cd app/backend`, uv; each `make` target wraps the command next to it; 
 - `make setup` / `uv sync`: install dependencies
 - `make migrate` / `uv run alembic upgrade head`: create or migrate the SQLite schema (`app/backend/home_search.db`)
 - `uv run alembic revision --autogenerate -m "msg"`: new migration after changing `home_search_api/models.py`
-- `make seed` / `uv run python -m home_search_api.ingest.seed`: load the root `sample_listings.json` plus `data/demo_listings.json` (idempotent, atomic)
+- `make seed` / `uv run python -m home_search_api.ingest.seed`: load `data/sample_listings.json` plus `data/demo_listings.json` (idempotent, atomic)
 - `make seed-sample` / `uv run python -m home_search_api.ingest.seed --no-demo`: sample data only (removes demo rows)
 - `make secret`: print a new API key; the app refuses to start without one, so put it in `app/backend/.env` as `HS_API_KEYS=<key>` (seed and migrations don't need it)
 - `make dev` / `HS_ENABLE_DOCS=true uv run fastapi dev home_search_api/main.py --host 127.0.0.1`: dev server on port 8000, docs at `/docs`
@@ -96,12 +103,12 @@ The phase boundary is by **feature**, not by layer. Phase 1 is full stack. Every
   - `config.py`: settings with the `HS_` prefix; relative paths resolve against `app/backend/`.
   - `db.py` and `models.py`: a single `listings` table holding raw records plus `property_key`, `is_canonical` and `is_demo`.
   - `ingest/`: `records.py` (strict Pydantic validation; the plain `ListingRecord` dataclass), pure `normalize.py` and `merge.py`, `loader.py` (collects all errors, converts `listedDaysAgo`), and `seed.py` (one transaction, recomputes canonical flags).
-  - `search/`: `core.py` (pure `filter_listings`, `score`, `sort_scored`, `paginate`; scoring constants live here), `repo.py` (canonical rows, `alsoListedOn`, city names) and `service.py` (domain checks in the fixed order `invalid_price_range`, `unknown_city`, `page_out_of_range`, then the core).
+  - `search/`: `core.py` (pure `filter_listings`, `score`, `sort_scored`, `paginate`; scoring constants live here), `repo.py` (canonical rows, `alsoListedOn`, city names) and `service.py` (domain checks in the fixed order `invalid_price_range`, `target_budget_outside_range`, `unknown_city`, `unknown_location` (resolves the `near` anchor), `page_out_of_range`, then the core).
   - `api/`: `routes.py` (the `/v1` router; `get_today` is the dependency tests override to freeze time), `schemas.py` (query model with `extra=forbid` and camelCase response models), `security.py` (the `X-API-Key` router dependency) and `errors.py` (the `{error: {code, message, field, details}}` envelope for every failure).
   - `main.py`: `create_app(settings)` checks the serving config (`check_serving_config`), keeps docs off unless `HS_ENABLE_DOCS`, adds CORS only for explicit origins, and adds `nosniff`, `no-store` on `/v1`, and a request log without headers or query values.
   - Tests use fixtures from `tests/factories.py` and a migrated temporary SQLite database from `tests/conftest.py`. `conftest.py` clears `HS_*` env vars, ignores `.env` and sets a test key before importing the app, and provides `make_app` (frozen today) and an authenticated `client`.
 - Backend: keep filter, score and paginate logic as pure functions over listing records, separate from FastAPI routes and SQLAlchemy queries, so the core logic can be unit-tested without HTTP or a DB. Routes validate input (Pydantic), call the core, and map domain errors to 4xx responses with a clear message.
-- Security model (server-side proxy, `TODO.md` D5): the browser never calls FastAPI. It calls only same-origin Next.js route handlers (`/api/listings`, `/api/cities`), which forward to FastAPI `/v1` with `X-API-Key`, read from server-only env vars (`BACKEND_API_URL`, `BACKEND_API_KEY`). Never add a `NEXT_PUBLIC_` API URL or key, and never enable backend CORS for the app (`HS_CORS_ORIGINS` stays empty). Every new backend data route goes under the `/v1` router, so it's key-protected by default.
+- Security model (server-side proxy, `assessment/TODO.md` D5): the browser never calls FastAPI. It calls only same-origin Next.js route handlers (`/api/listings`, `/api/cities`), which forward to FastAPI `/v1` with `X-API-Key`, read from server-only env vars (`BACKEND_API_URL`, `BACKEND_API_KEY`). Never add a `NEXT_PUBLIC_` API URL or key, and never enable backend CORS for the app (`HS_CORS_ORIGINS` stays empty). Every new backend data route goes under the `/v1` router, so it's key-protected by default.
 - Frontend as built (`app/frontend/src`). Next.js 16 with Cache Components: read the bundled docs in `node_modules/next/dist/docs/` before using Next APIs (`app/frontend/AGENTS.md`); e.g. route handlers can't export `dynamic`, and `useSearchParams` needs a `Suspense` boundary.
   - `lib/server/backend.ts`: the proxy (`server-only`). `forward(endpoint, request, env, …)` uses fixed backend paths, a query-parameter allowlist (`ALLOWED_LISTING_PARAMS`; update it when the API gains a parameter), `redirect: "error"`, a 5 s timeout and `no-store`. 200/400/422 pass through; other statuses → 502, timeout → 504. `app/api/{listings,cities}/route.ts` only call it.
   - `lib/search/`: `types.ts` (hand-maintained mirror of the backend contract), `url.ts` (URL ⇄ `AppliedSearch`; lenient parse, canonical order, defaults omitted), `validate.ts` (client rules mirroring the server), `format.ts`. All pure and unit-tested.
@@ -115,12 +122,12 @@ The phase boundary is by **feature**, not by layer. Phase 1 is full stack. Every
 ## Domain notes
 
 - `id` is unique only **per source**. Use `(source, id)` as the identity key everywhere (DB unique constraint, seed upserts, React keys).
-- Feeds overlap: the same property appears from MLS_A and MLS_B with slightly different address, zip, price and description strings (e.g. A1/B7, A5/B11). City/state/zip may be inconsistent. Duplicates are merged at ingest: every raw record is kept, and the record with the newest `listedDate` in each group is the one searched (D1 in `TODO.md`). Other normalization (e.g. case-insensitive city match) is a deliberate decision, documented in the README.
-- The scoring formula is our design: budget fit plus recency, with recency measured from the current date (D2 and D3 in `TODO.md`). Scoring functions take `now` as a parameter so tests are deterministic. The README must explain the formula and its trade-offs.
+- Feeds overlap: the same property appears from MLS_A and MLS_B with slightly different address, zip, price and description strings (e.g. A1/B7, A5/B11). City/state/zip may be inconsistent. Duplicates are merged at ingest: every raw record is kept, and the record with the newest `listedDate` in each group is the one searched (D1 in `assessment/TODO.md`). Other normalization (e.g. case-insensitive city match) is a deliberate decision, documented in the README.
+- The scoring formula is our design: budget fit, proximity to the optional `near` location and recency, weighted by which signals apply, with recency measured from the current date (D2, D3 and D9 in `assessment/TODO.md`; summary in `assessment/RELEVANCE.md`). Scoring functions take `now` as a parameter so tests are deterministic. The README must explain the formula and its trade-offs.
 
 ## Using the reference HTML
 
-Take the **visual language** from `home-search-demo.html`:
+Take the **visual language** from `assessment/home-search-demo.html`:
 - Palette: background `#f5f4ef`, text `#20342f`, header `#183d34`, accent/button `#205b48`, muted `#61736b`, eyebrow `#477566`, panel border `#dce3db`, input border `#cbd6cd`, soft-green secondary `#e9f1e9`, error `#a23525`.
 - Shapes: white panels, 16px panel radius, 9px input radius, subtle shadow (`0 3px 12px #183d3408`), uppercase letter-spaced "eyebrow" labels, tight negative letter-spacing on headings.
 - Layout: a 300px left sidebar plus a fluid results column (`max-width ~1180px`). It collapses to one column below ~650px with no horizontal scroll.
@@ -129,7 +136,7 @@ Map the palette into shadcn/Tailwind theme tokens (CSS variables) rather than ha
 
 Do **not** port its embedded listings array, its working chat/regex parser (Phase 2 is preview-only), its save/favorites feature or its status filter. Those are not in scope. Its client-side scoring is not the spec: relevance is computed in the backend.
 
-## Working principles (PRINCIPLES.md)
+## Working principles (assessment/PRINCIPLES.md)
 
 - Divide and conquer: backend core, backend API, frontend client and UI components are separate parts with clear contracts. Don't split into extra services without need.
 - Incremental: get a minimal runnable baseline first (e.g. seeded DB, then a working search endpoint with tests, then the UI wired to it). Add one vertical slice at a time, keeping both apps building and the tests green after each step.

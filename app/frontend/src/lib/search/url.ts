@@ -29,12 +29,14 @@ export function parseSearchParams(params: Params): AppliedSearch {
   const maxPrice = wholeNumber(params, "maxPrice", 0, LIMITS.maxPrice);
   const minBedrooms = wholeNumber(params, "minBedrooms", 0, LIMITS.maxBedrooms);
   const targetBudget = wholeNumber(params, "targetBudget", 1, LIMITS.maxPrice);
+  const near = text(params, "near");
   if (city !== undefined) filters.city = city;
   if (minPrice !== undefined) filters.minPrice = minPrice;
   if (maxPrice !== undefined) filters.maxPrice = maxPrice;
   if (minBedrooms !== undefined) filters.minBedrooms = minBedrooms;
   if (keyword !== undefined) filters.keyword = keyword;
   if (targetBudget !== undefined) filters.targetBudget = targetBudget;
+  if (near !== undefined) filters.near = near;
 
   const rawSort = params.get("sort");
   const sort: SortKey = SORT_KEYS.includes(rawSort as SortKey) ? (rawSort as SortKey) : "relevance";
@@ -52,6 +54,7 @@ export function toSearchParams(search: AppliedSearch): URLSearchParams {
   if (filters.minBedrooms !== undefined) params.set("minBedrooms", String(filters.minBedrooms));
   if (filters.keyword !== undefined) params.set("keyword", filters.keyword);
   if (filters.targetBudget !== undefined) params.set("targetBudget", String(filters.targetBudget));
+  if (filters.near !== undefined) params.set("near", filters.near);
   if (search.sort !== "relevance") params.set("sort", search.sort);
   if (search.page !== 1) params.set("page", String(search.page));
   return params;

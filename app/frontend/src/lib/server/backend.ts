@@ -47,6 +47,7 @@ export const ALLOWED_LISTING_PARAMS = [
   "minBedrooms",
   "keyword",
   "targetBudget",
+  "near",
   "sort",
   "page",
   "pageSize",

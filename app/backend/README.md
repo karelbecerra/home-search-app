@@ -42,7 +42,7 @@ Settings come from environment variables with the `HS_` prefix, or from a `.env`
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `HS_DATABASE_URL` | `sqlite:///./home_search.db` | Database. The file is gitignored. |
-| `HS_SAMPLE_PATH` | `../../sample_listings.json` | Official sample feed (read only, never modified) |
+| `HS_SAMPLE_PATH` | `../../data/sample_listings.json` | Official sample feed (read only, never modified) |
 | `HS_DEMO_PATH` | `../../data/demo_listings.json` | Recent demo listings |
 | `HS_API_KEYS` | *(none: required to serve)* | Comma-separated API keys, each 32+ characters. Several keys allow rotation. |
 | `HS_ENABLE_DOCS` | `false` | Serve `/docs`, `/redoc` and `/openapi.json` |
@@ -119,7 +119,7 @@ With the sample alone: 12 records are stored and 8 are canonical (A1, A2, A3, A4
 - Newest-wins can prefer a record with worse data. Because every raw record is kept, the rule can be changed and recomputed without losing data.
 - Each seed recomputes every group. That's O(n), which is fine at this size.
 
-Ideas for improvement (address parsing, coordinate checks) are tracked in the repository's `TODO.md`.
+Ideas for improvement (address parsing, coordinate checks) are tracked in the repository's `assessment/TODO.md`.
 
 ## Layout
 
@@ -162,6 +162,7 @@ All responses are JSON. Every `/v1` endpoint needs the `X-API-Key` header and is
 
 ```bash
 curl -s -H "X-API-Key: $KEY" "http://127.0.0.1:8000/v1/listings?city=Vienna&targetBudget=500000&pageSize=3"
+curl -s -H "X-API-Key: $KEY" "http://127.0.0.1:8000/v1/listings?near=22180&targetBudget=500000"
 ```
 
 | Parameter | Type and range | Meaning |
@@ -170,7 +171,8 @@ curl -s -H "X-API-Key: $KEY" "http://127.0.0.1:8000/v1/listings?city=Vienna&targ
 | `minPrice`, `maxPrice` | integer, 0 to 100,000,000 | Inclusive price bounds. `minPrice > maxPrice` gives `400 invalid_price_range`. |
 | `minBedrooms` | integer, 0 to 20 | At least this many bedrooms |
 | `keyword` | string, at most 100 characters | Case-insensitive substring of the description, trimmed. Blank means no filter. `%` and `_` are literal. |
-| `targetBudget` | integer, 1 to 100,000,000 | Turns on the budget part of the score |
+| `targetBudget` | integer, 1 to 100,000,000 | Turns on the budget part of the score (see [Relevance scoring](#relevance-scoring)). It must lie within `minPrice` and `maxPrice` when they are given, otherwise `400 target_budget_outside_range`. |
+| `near` | string, at most 100 characters | A 5-digit zip code or a city (ignoring case and surrounding spaces). Turns on the location part of the score: closer homes rank higher, none are excluded. Blank means no location. A zip or city that no listing has gives `400 unknown_location`. |
 | `sort` | `relevance` (default), `price_asc`, `price_desc`, `newest` | Sort order. Ties always follow the chain below. |
 | `page` | integer, 1 or more (default 1) | A page past the end gives `400 page_out_of_range`. Page 1 of an empty result is a normal `200`. |
 | `pageSize` | integer, 1 to 50 (default 6) | |
@@ -187,7 +189,8 @@ Response:
       "zip": "22180", "price": 470000, "bedrooms": 3, "bathrooms": 2.0, "sqft": 1300,
       "listedDate": "2026-09-04", "status": "active",
       "description": "Quiet cul-de-sac, walkable to Metro. No pets.",
-      "score": 68.6, "budgetFit": 0.94, "recency": 0.093, "alsoListedOn": ["MLS_B"]
+      "score": 69.1, "budgetFit": 0.947, "budgetDelta": -0.06, "recency": 0.093,
+      "proximity": null, "distanceMiles": null, "alsoListedOn": ["MLS_B"]
     }
   ],
   "page": 1, "pageSize": 3, "total": 1, "totalPages": 1, "sort": "relevance"
@@ -196,7 +199,7 @@ Response:
 
 (This is the output with only the sample data seeded, `make seed-sample`, on 2026-12-16. The listing is 103 days old, so its recency is low. With the demo data, Vienna has more recent listings that rank higher.)
 
-Only canonical listings appear (one per property; see [Duplicate merging](#duplicate-merging)), with every status included. `alsoListedOn` names the other feeds that list the same property. `budgetFit` is `null` without `targetBudget`. Coordinates are not returned.
+Only canonical listings appear (one per property; see [Duplicate merging](#duplicate-merging)), with every status included. `alsoListedOn` names the other feeds that list the same property. `budgetFit` and `budgetDelta` are `null` without `targetBudget`, and `proximity` and `distanceMiles` are `null` without `near`; the keys are always present. Coordinates are not returned.
 
 ### `GET /v1/cities`
 
@@ -219,7 +222,9 @@ Every error, including 404, 405 and 500, has the same shape:
 | Status | Code | When |
 | --- | --- | --- |
 | 400 | `invalid_price_range` | `minPrice` > `maxPrice` |
+| 400 | `target_budget_outside_range` | `targetBudget` is below `minPrice` or above `maxPrice` (only the bounds that are given) |
 | 400 | `unknown_city` | `city` matches no listing |
+| 400 | `unknown_location` | `near` matches no listing's zip or city |
 | 400 | `page_out_of_range` | `page` is past the last page |
 | 401 | `unauthorized` | Missing or wrong `X-API-Key`. Both cases get the same body. |
 | 404 | `not_found` | Unknown path |
@@ -228,32 +233,64 @@ Every error, including 404, 405 and 500, has the same shape:
 | 422 | `unknown_parameter` | Parameter not in the table above |
 | 500 | `internal_error` | Unexpected failure. The body is generic; details go to the server log with a request id. |
 
-422 means "this parameter is malformed". 400 means "the parameters are well-formed but the request can't be satisfied". The 400 checks run in a fixed order (price range, then city, then page), so the error is predictable. An unknown city returns 400 rather than an empty list, so a typo is never mistaken for "no homes". A known city where nothing matches the other filters returns `200` with an empty list.
+422 means "this parameter is malformed". 400 means "the parameters are well-formed but the request can't be satisfied". The 400 checks run in a fixed order (price range, then target budget, then city, then location, then page), so the error is predictable. An unknown city returns 400 rather than an empty list, so a typo is never mistaken for "no homes". A known city where nothing matches the other filters returns `200` with an empty list.
 
 ## Relevance scoring
 
 ```
-recency   = 0.5 ^ (ageDays / 30)                         ageDays = today (UTC) - listedDate, at least 0
-budgetFit = max(0, 1 - |price - targetBudget| / targetBudget)
+recency     = 0.5 ^ (ageDays / 30)              ageDays = today (UTC) - listedDate, at least 0
+budgetDelta = (price - targetBudget) / targetBudget          signed: -0.1 is 10% under, 0.12 is 12% over
+budgetFit   = 1                                 when -3% <= budgetDelta <= 0   (the band)
+            = max(0, 1 - budgetDelta / 0.30)    over the target: 0 at 30% over
+            = max(0, 1 - (|budgetDelta| - 0.03) / 0.57)   under the band: 0 at 60% under
+anchor      = mean latitude and longitude of all listings in the `near` zip or city
+proximity   = 0.5 ^ (distanceMiles / 5)         distanceMiles = great-circle distance to the anchor
 
-score = 100 * (0.7 * budgetFit + 0.3 * recency)          with targetBudget
-score = 100 * recency                                    without it (budgetFit is null)
+score = 100 * (weighted sum of the active signals)
 ```
 
-Worked example (today is 2026-12-16, `targetBudget` is 500,000):
+| Active signals | budgetFit | proximity | recency |
+| --- | --- | --- | --- |
+| none | – | – | 1.0 |
+| `targetBudget` | 0.7 | – | 0.3 |
+| `near` | – | 0.7 | 0.3 |
+| `targetBudget` + `near` | 0.5 | 0.3 | 0.2 |
+
+The constants (`BUDGET_BAND_PERCENT`, `OVER_TOLERANCE`, `UNDER_TOLERANCE`, `PROXIMITY_HALF_DISTANCE_MILES`, `WEIGHTS`, `HALF_LIFE_DAYS`) are named at the top of `search/core.py`.
+
+Budget fit for a 500,000 target:
+
+| price | budgetDelta | budgetFit |
+| --- | --- | --- |
+| 485,000 to 500,000 | -0.03 to 0 | 1.0 |
+| 450,000 | -0.1 | 0.877 |
+| 400,000 | -0.2 | 0.702 |
+| 200,000 or less | -0.6 or less | 0 |
+| 550,000 | 0.1 | 0.667 |
+| 600,000 | 0.2 | 0.333 |
+| 650,000 or more | 0.3 or more | 0 |
+
+Worked example (today is 2026-12-16, `targetBudget` is 500,000, no `near`):
 
 | Listing | price | listed | budgetFit | recency | score |
 | --- | --- | --- | --- | --- | --- |
-| A | 450,000 | 2026-12-16 | 1 - 50,000/500,000 = 0.9 | 0.5^0 = 1.0 | 100 * (0.63 + 0.30) = **93.0** |
+| A | 450,000 | 2026-12-16 | 1 - (0.10 - 0.03) / 0.57 = 0.877 | 0.5^0 = 1.0 | 100 * (0.614 + 0.30) = **91.4** |
 | B | 500,000 | 2026-11-16 | 1.0 | 0.5^(30/30) = 0.5 | 100 * (0.70 + 0.15) = **85.0** |
-| C | 1,000,000 | 2026-12-16 | 0 (clamped) | 1.0 | **30.0** |
+| C | 560,000 | 2026-12-16 | 1 - 0.12 / 0.30 = 0.6 | 1.0 | 100 * (0.42 + 0.30) = **72.0** |
+| D | 1,000,000 | 2026-12-16 | 0 (clamped) | 1.0 | **30.0** |
 
-The design choices behind it:
-- **Budget fit is the main signal (0.7).** A buyer's budget is a hard constraint, while freshness is a preference. The fit falls off linearly and symmetrically: 10% over or under the target costs 10% of the fit, and at 100% away it reaches 0. It never goes negative, so a far-off price can't push a score below its recency part.
-- **Recency halves every 30 days (0.3).** New listings rise to the top, and older ones fade smoothly rather than dropping off at a cutoff. A listing dated in the future counts as listed today.
-- **Measured from today, at request time.** Scores reflect real freshness, so they change from day to day. That's why the demo dataset uses relative dates, and why tests freeze "today". The official sample listings (August and September 2026) score low on recency now. That's expected: they're months old.
-- **Without a target budget, the score is pure recency.** The `budgetFit: null` field tells the UI to show only the recency part.
-- **Rounding.** `score` has one decimal place, and `budgetFit` and `recency` have three. Sorting uses the rounded score, so two cards that show the same score are ordered by the visible tiebreaks rather than by invisible float differences.
+The design choices behind it (decisions D2, D3 and D9 in the repository's `assessment/TODO.md`):
+- **Budget fit is the main signal.** A buyer's budget is a hard constraint, while freshness is a preference.
+- **Going over the target costs twice as much as going under it.** A buyer can usually afford a cheaper home but maybe not a dearer one. The fit reaches 0 at 30% over and 60% under. The old symmetric curve reached 0 only at ±100%, which kept homes 20% over budget near the top.
+- **A small band under the target is a perfect fit.** Buyers don't see 485,000 and 500,000 as different on a 500,000 budget. The band check uses integers, so a price exactly 3% under is always inside it. The under-target slope starts at the band's edge, so the curve has no jump.
+- **The fit never goes negative.** Every price beyond a tolerance gets fit 0, so a far-off price can't push a score below its other parts. Those listings tie on budget and are ordered by recency (and proximity), then the tiebreak chain.
+- **`budgetDelta` says which way the price misses.** The card shows it as "12% over target" or "5% under target".
+- **Recency halves every 30 days.** New listings rise to the top, and older ones fade smoothly rather than dropping off at a cutoff. A listing dated in the future counts as listed today.
+- **Measured from today, at request time.** Scores reflect real freshness, so they change from day to day. That's why the demo dataset uses relative dates, and why tests freeze "today". The official sample listings (August and September 2026) score low on recency now. That's expected: they're months old. The recency weight is deliberately not raised to make up for it.
+- **Location ranks, it doesn't filter.** `near` takes a zip or a city and gives each listing a proximity that halves every 5 miles. In this data, cities are 5 to 16 miles apart and every listing is within about 3 miles of its city's center, so a home in the same city scores about 0.65 to 1.0, the next city over about 0.5, and the far side of the area 0.1 to 0.2. To restrict results to one city, use `city`; the two combine.
+- **The anchor comes from our own listings.** It's the mean coordinates of all canonical listings in that zip or city, whatever the other filters are, so it doesn't move when you change the price or bedroom filters. No outside geo data is needed. The trade-offs: a zip with a single listing puts the anchor on that home (0.0 mi), the anchor shifts slightly when the data is reseeded, and a place with no listings can't be used as an anchor.
+- **Without a target budget or a location, those parts drop out.** Their fields are `null`, and the weights table picks the row for the signals that remain.
+- **Rounding.** `score` has one decimal place, `distanceMiles` one, and `budgetFit`, `budgetDelta`, `proximity` and `recency` three. The score is computed from the unrounded parts. Sorting uses the rounded score, so two cards that show the same score are ordered by the visible tiebreaks rather than by invisible float differences.
 
 **Tiebreak chain.** Every sort ends in the same deterministic chain, so repeated requests and pages never reshuffle:
 
@@ -283,7 +320,7 @@ The intended deployment: the **browser never calls this API**. The Next.js serve
 - **No leaks.** Unexpected errors return a generic 500. `/v1` responses carry `Cache-Control: no-store`, and every response carries `X-Content-Type-Options: nosniff`. The request log records method, path, status, duration and request id, never headers or query values. Tests assert that the key never appears in logs or responses.
 - **Read only and local.** Only GET exists on `/v1` (anything else gets 405). The dev server binds to `127.0.0.1`. Input sizes are bounded (city and keyword at most 100 characters, page size at most 50).
 
-Out of scope for now (tracked in the repository's `TODO.md`): user accounts or login, rate limiting, per-client scoped keys, and request signing. A shared static key authenticates *the frontend server*, not users.
+Out of scope for now (tracked in the repository's `assessment/TODO.md`): user accounts or login, rate limiting, per-client scoped keys, and request signing. A shared static key authenticates *the frontend server*, not users.
 
 ## Notes
 

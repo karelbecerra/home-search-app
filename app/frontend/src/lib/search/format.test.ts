@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import {
   daysSince,
+  formatBudgetDelta,
+  formatMiles,
+  locationLabel,
   formatDate,
   formatFacts,
   formatListed,
@@ -55,5 +58,39 @@ describe("formatters", () => {
 
   it("formats an ISO date for display", () => {
     expect(formatDate("2026-09-04")).toBe("Sep 4, 2026");
+  });
+});
+
+describe("formatBudgetDelta", () => {
+  it.each([
+    [-0.05, "5% under target"],
+    [0.12, "12% over target"],
+    [-0.03, "3% under target"],
+    [0, "on target"],
+    [0.004, "on target"],
+    [-0.004, "on target"],
+    [0.005, "1% over target"],
+    [-0.6, "60% under target"],
+  ])("%s -> %s", (delta, text) => {
+    expect(formatBudgetDelta(delta)).toBe(text);
+  });
+});
+
+describe("formatMiles", () => {
+  it("always shows one decimal", () => {
+    expect(formatMiles(2.4)).toBe("2.4 mi");
+    expect(formatMiles(0)).toBe("0.0 mi");
+    expect(formatMiles(12)).toBe("12.0 mi");
+  });
+});
+
+describe("locationLabel", () => {
+  const cities = ["Reston", "Vienna"];
+  it("uses the city's own spelling when it matches ignoring case", () => {
+    expect(locationLabel(" vIENNA ", cities)).toBe("Vienna");
+  });
+  it("keeps a zip or an unknown place as applied", () => {
+    expect(locationLabel("22180", cities)).toBe("22180");
+    expect(locationLabel("Herndon", cities)).toBe("Herndon");
   });
 });

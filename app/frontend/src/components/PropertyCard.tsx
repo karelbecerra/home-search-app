@@ -15,9 +15,11 @@ interface PropertyCardProps {
   listing: Listing;
   index: number;
   today?: Date;
+  /** How the applied location is named in the score hint (see `locationLabel`). */
+  nearLabel?: string;
 }
 
-export function PropertyCard({ listing, index, today }: PropertyCardProps) {
+export function PropertyCard({ listing, index, today, nearLabel }: PropertyCardProps) {
   const titleId = `listing-${listing.source}-${listing.id}`;
   return (
     <article
@@ -43,7 +45,14 @@ export function PropertyCard({ listing, index, today }: PropertyCardProps) {
         </p>
         <p className="mt-2 text-[13px]">{listing.description}</p>
         <div className="mt-auto">
-          <ScoreHint score={listing.score} budgetFit={listing.budgetFit} recency={listing.recency} />
+          <ScoreHint
+            score={listing.score}
+            budgetFit={listing.budgetFit}
+            budgetDelta={listing.budgetDelta}
+            recency={listing.recency}
+            distanceMiles={listing.distanceMiles}
+            nearLabel={nearLabel}
+          />
           <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-muted-foreground">
             <time dateTime={listing.listedDate} title={formatDate(listing.listedDate)}>
               {formatListed(listing.listedDate, today)}

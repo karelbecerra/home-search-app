@@ -23,6 +23,8 @@ interface ResultsViewProps {
   onRetry: () => void;
   onReset: () => void;
   today?: Date;
+  /** How the applied location is named on the summary and the cards. */
+  nearLabel?: string;
 }
 
 /** Switches between loading, error, empty and results (design D-6). */
@@ -35,6 +37,7 @@ export function ResultsView({
   onRetry,
   onReset,
   today,
+  nearLabel,
 }: ResultsViewProps) {
   const loading = state.status === "loading";
   return (
@@ -47,7 +50,7 @@ export function ResultsView({
         headingRef={headingRef}
       />
       <div className="mt-2 mb-4">
-        <AppliedFiltersSummary filters={applied.filters} />
+        <AppliedFiltersSummary filters={applied.filters} nearLabel={nearLabel} />
       </div>
 
       <div aria-busy={loading} className="min-w-0">
@@ -89,7 +92,7 @@ export function ResultsView({
             <ul className="grid gap-3.5 sm:grid-cols-2" aria-label="Listings">
               {state.data.items.map((listing, index) => (
                 <li key={`${listing.source}:${listing.id}`} className="flex min-w-0">
-                  <PropertyCard listing={listing} index={index} today={today} />
+                  <PropertyCard listing={listing} index={index} today={today} nearLabel={nearLabel} />
                 </li>
               ))}
             </ul>
@@ -103,9 +106,10 @@ export function ResultsView({
       </div>
 
       <p className="mt-6 text-xs text-muted-foreground">
-        Relevance blends how close the price is to your target budget (70%) with how recently the
-        home was listed (30%). Homes listed by several feeds are shown once. Illustrations are
-        decorative.
+        Relevance blends how close the price is to your target budget (going over costs more than
+        going under), how near the home is to your location, and how recently it was listed. Each
+        card&apos;s info button shows the weights in use. Homes listed by several feeds are shown
+        once. Illustrations are decorative.
       </p>
     </section>
   );
