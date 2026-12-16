@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository state
 
-Phase 1 is built incrementally as three OpenSpec changes in `openspec/changes/`: `add-listing-data` (backend foundation, ingest, seed), then `add-listing-search-api` (search API, API-key security), then `add-search-ui` (Next.js UI, proxy, Phase 2 preview). The backend exists in `app/backend/` (data model, ingest, seed, `/health`). There's no search API and no `app/frontend/` yet. Check `openspec list` and each change's `tasks.md` for progress.
+Phase 1 is built incrementally as three OpenSpec changes in `openspec/changes/`: `add-listing-data` (backend foundation, ingest, seed), then `add-listing-search-api` (search API, API-key security), then `add-search-ui` (Next.js UI, proxy, Phase 2 preview). The backend in `app/backend/` is complete for Phase 1: data model, ingest, seed, `/health`, and the API-key protected search API (`/v1/listings`, `/v1/cities`). There's no `app/frontend/` yet. Check `openspec list` and each change's `tasks.md` for progress.
 
 - `TASK.md`: the implementation brief and binding scope. It covers Phase 1 end to end and the Phase 2 visual preview.
 - `APP.md`: the product problem and data model. Its search requirements are part of Phase 1.
@@ -48,14 +48,17 @@ Backend (`cd app/backend`, uv; each `make` target wraps the command next to it; 
 - `uv run alembic revision --autogenerate -m "msg"`: new migration after changing `home_search_api/models.py`
 - `make seed` / `uv run python -m home_search_api.ingest.seed`: load the root `sample_listings.json` plus `data/demo_listings.json` (idempotent, atomic)
 - `make seed-sample` / `uv run python -m home_search_api.ingest.seed --no-demo`: sample data only (removes demo rows)
-- `make dev` / `uv run fastapi dev home_search_api/main.py --host 127.0.0.1`: dev server on port 8000
+- `make secret`: print a new API key; the app refuses to start without one, so put it in `app/backend/.env` as `HS_API_KEYS=<key>` (seed and migrations don't need it)
+- `make dev` / `HS_ENABLE_DOCS=true uv run fastapi dev home_search_api/main.py --host 127.0.0.1`: dev server on port 8000, docs at `/docs`
 - `make test` / `uv run pytest`: all tests
-- `uv run pytest tests/test_seed.py::test_seeding_twice_is_idempotent`: a single test
+- `uv run pytest tests/test_core_score.py::test_score_with_target_budget_spec_example`: a single test
 - `make lint`: `ruff check`, `ruff format --check`, `mypy` (strict); `make format` applies fixes
 
-Root (orchestration; it only delegates to `app/backend`): `make setup migrate seed`, `make seed-sample`, `make dev-backend`, `make test-backend`, `make lint-backend`.
+Root (orchestration; it only delegates to `app/backend`): `make setup migrate seed`, `make seed-sample`, `make secret`, `make dev-backend`, `make test-backend`, `make lint-backend`.
 
-Planned for later changes (not there yet): `make secret` (change 2); the frontend under `app/frontend` with `pnpm dev`, `pnpm build`, `pnpm lint`, `pnpm typecheck`, `pnpm test` (Vitest), plus root `make env`, `make dev`, `make test`, `make lint`, `make build` (change 3).
+Manual API check: `KEY=$(grep ^HS_API_KEYS= app/backend/.env | cut -d= -f2 | cut -d, -f1)`, then `curl -H "X-API-Key: $KEY" "127.0.0.1:8000/v1/listings?targetBudget=500000"`.
+
+Planned for change 3 (not there yet): the frontend under `app/frontend` with `pnpm dev`, `pnpm build`, `pnpm lint`, `pnpm typecheck`, `pnpm test` (Vitest), plus root `make env`, `make dev`, `make test`, `make lint`, `make build`.
 
 OpenSpec: use `/opsx:propose`, `/opsx:apply` or `/opsx:apply-poc`, `/opsx:archive`, `/opsx:explore`, `/opsx:sync`, `/opsx:update` (skills live in `.claude/skills/openspec-*`). The CLI is `openspec`.
 
@@ -81,10 +84,13 @@ The phase boundary is by **feature**, not by layer. Phase 1 is full stack. Every
   - `config.py`: settings with the `HS_` prefix; relative paths resolve against `app/backend/`.
   - `db.py` and `models.py`: a single `listings` table holding raw records plus `property_key`, `is_canonical` and `is_demo`.
   - `ingest/`: `records.py` (strict Pydantic validation; the plain `ListingRecord` dataclass), pure `normalize.py` and `merge.py`, `loader.py` (collects all errors, converts `listedDaysAgo`), and `seed.py` (one transaction, recomputes canonical flags).
-  - Change 2 adds `search/` (pure core plus repo) and `api/` in the same style.
-  - Tests use fixtures from `tests/factories.py` and a migrated temporary SQLite database from `tests/conftest.py`.
+  - `search/`: `core.py` (pure `filter_listings`, `score`, `sort_scored`, `paginate`; scoring constants live here), `repo.py` (canonical rows, `alsoListedOn`, city names) and `service.py` (domain checks in the fixed order `invalid_price_range`, `unknown_city`, `page_out_of_range`, then the core).
+  - `api/`: `routes.py` (the `/v1` router; `get_today` is the dependency tests override to freeze time), `schemas.py` (query model with `extra=forbid` and camelCase response models), `security.py` (the `X-API-Key` router dependency) and `errors.py` (the `{error: {code, message, field, details}}` envelope for every failure).
+  - `main.py`: `create_app(settings)` checks the serving config (`check_serving_config`), keeps docs off unless `HS_ENABLE_DOCS`, adds CORS only for explicit origins, and adds `nosniff`, `no-store` on `/v1`, and a request log without headers or query values.
+  - Tests use fixtures from `tests/factories.py` and a migrated temporary SQLite database from `tests/conftest.py`. `conftest.py` clears `HS_*` env vars, ignores `.env` and sets a test key before importing the app, and provides `make_app` (frozen today) and an authenticated `client`.
 - Backend: keep filter, score and paginate logic as pure functions over listing records, separate from FastAPI routes and SQLAlchemy queries, so the core logic can be unit-tested without HTTP or a DB. Routes validate input (Pydantic), call the core, and map domain errors to 4xx responses with a clear message.
-- Frontend: put all API calls in one small client module with typed request/response shapes that mirror the backend schemas. Components receive data and callbacks through props. The browser calls only same-origin Next.js route handlers (`/api/listings`, `/api/cities`). Those forward to FastAPI with `X-API-Key`, read from server-only env vars (`BACKEND_API_URL`, `BACKEND_API_KEY`; never `NEXT_PUBLIC_`). CORS stays off on the backend. See `TODO.md` D5.
+- Security model (server-side proxy, `TODO.md` D5): the browser never calls FastAPI. It calls only same-origin Next.js route handlers (`/api/listings`, `/api/cities`), which forward to FastAPI `/v1` with `X-API-Key`, read from server-only env vars (`BACKEND_API_URL`, `BACKEND_API_KEY`). Never add a `NEXT_PUBLIC_` API URL or key, and never enable backend CORS for the app (`HS_CORS_ORIGINS` stays empty). Every new backend data route goes under the `/v1` router, so it's key-protected by default.
+- Frontend: put all API calls in one small client module with typed request/response shapes that mirror the backend schemas (`app/backend/README.md` is the API contract). Components receive data and callbacks through props.
 - Suggested components: `Header`, `SearchAssistantPreview`, `FilterPanel`, `ResultsView`, `PropertyCard`, `Pagination`.
 
 ## Domain notes

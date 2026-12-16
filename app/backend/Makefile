@@ -1,6 +1,6 @@
 # Home Search API: component tasks. Runs from this folder without the repository root.
 .DEFAULT_GOAL := help
-.PHONY: help setup migrate seed seed-sample dev test lint format
+.PHONY: help setup migrate seed seed-sample dev secret test lint format
 
 HOST ?= 127.0.0.1
 PORT ?= 8000
@@ -20,8 +20,11 @@ seed: ## Load the sample and demo datasets (idempotent)
 seed-sample: ## Load only sample_listings.json and remove demo rows
 	uv run python -m home_search_api.ingest.seed --no-demo
 
-dev: ## Run the dev server on 127.0.0.1:8000
-	uv run fastapi dev home_search_api/main.py --host $(HOST) --port $(PORT)
+dev: ## Run the dev server on 127.0.0.1:8000 (API docs enabled at /docs)
+	HS_ENABLE_DOCS=true uv run fastapi dev home_search_api/main.py --host $(HOST) --port $(PORT)
+
+secret: ## Print a new random API key for HS_API_KEYS
+	@uv run python -c "import secrets; print(secrets.token_urlsafe(32))"
 
 test: ## Run the test suite
 	uv run pytest

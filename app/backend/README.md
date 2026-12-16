@@ -1,6 +1,6 @@
 # Home Search API (backend)
 
-FastAPI + SQLite (SQLAlchemy 2.0, Alembic) service for the Home Search app. It loads MLS listing feeds into SQLite, merges cross-feed duplicates, and (from the next change) serves the search API.
+FastAPI + SQLite (SQLAlchemy 2.0, Alembic) service for the Home Search app. It loads MLS listing feeds into SQLite, merges cross-feed duplicates, and serves a read-only search API protected by an API key.
 
 This folder is a self-contained component (future repository `home-search-api`). Everything below runs from inside `app/backend/`.
 
@@ -15,7 +15,8 @@ This folder is a self-contained component (future repository `home-search-api`).
 make setup      # uv sync: create .venv and install dependencies
 make migrate    # uv run alembic upgrade head: create the SQLite schema
 make seed       # load sample + demo listings (safe to rerun)
-make dev        # http://127.0.0.1:8000/health -> {"status": "ok"}
+echo "HS_API_KEYS=$(make -s secret)" >> .env   # the API refuses to start without a key
+make dev        # http://127.0.0.1:8000/health -> {"status": "ok"}, docs at /docs
 ```
 
 | Target | Command | What it does |
@@ -24,7 +25,8 @@ make dev        # http://127.0.0.1:8000/health -> {"status": "ok"}
 | `migrate` | `uv run alembic upgrade head` | Create or upgrade the schema |
 | `seed` | `uv run python -m home_search_api.ingest.seed` | Load the sample and demo datasets |
 | `seed-sample` | `… seed --no-demo` | Load only `sample_listings.json` and remove demo rows |
-| `dev` | `uv run fastapi dev home_search_api/main.py --host 127.0.0.1` | Dev server with reload (localhost only) |
+| `dev` | `HS_ENABLE_DOCS=true uv run fastapi dev home_search_api/main.py --host 127.0.0.1` | Dev server with reload (localhost only, docs on) |
+| `secret` | `python -c "import secrets; print(secrets.token_urlsafe(32))"` | Print a new 43-character API key |
 | `test` | `uv run pytest` | Run all tests |
 | `lint` | `ruff check`, `ruff format --check`, `mypy` (strict) | Lint, format check, type check |
 | `format` | `ruff check --fix`, `ruff format` | Apply formatting |
@@ -42,6 +44,9 @@ Settings come from environment variables with the `HS_` prefix, or from a `.env`
 | `HS_DATABASE_URL` | `sqlite:///./home_search.db` | Database. The file is gitignored. |
 | `HS_SAMPLE_PATH` | `../../sample_listings.json` | Official sample feed (read only, never modified) |
 | `HS_DEMO_PATH` | `../../data/demo_listings.json` | Recent demo listings |
+| `HS_API_KEYS` | *(none: required to serve)* | Comma-separated API keys, each 32+ characters. Several keys allow rotation. |
+| `HS_ENABLE_DOCS` | `false` | Serve `/docs`, `/redoc` and `/openapi.json` |
+| `HS_CORS_ORIGINS` | *(empty)* | Explicit browser origins allowed to call the API. `*` is rejected. |
 
 The two data paths point outside this component on purpose. Until after the MVP, the seed data lives in the repository root. These two settings are the only reference that crosses the component boundary. When the backend moves to its own repository, copy the files into it and set the paths (or move them into `data/` here and change the defaults).
 
@@ -120,10 +125,19 @@ Ideas for improvement (address parsing, coordinate checks) are tracked in the re
 
 ```
 home_search_api/
-  main.py             FastAPI app factory, GET /health
+  main.py             app factory: hardening, middleware, GET /health
   config.py           Settings (HS_ prefix)
   db.py               engine and session factory
   models.py           SQLAlchemy models (listings)
+  api/
+    routes.py         /v1 router (GET /v1/listings, GET /v1/cities)
+    schemas.py        query model (extra=forbid) and camelCase response models
+    security.py       X-API-Key check (router dependency)
+    errors.py         error envelope and exception handlers
+  search/
+    core.py           filter, score, sort, paginate (pure)
+    repo.py           canonical rows, alsoListedOn, city names
+    service.py        domain checks + core -> response
   ingest/
     records.py        feed record validation and the plain ListingRecord type
     normalize.py      property_key (pure)
@@ -136,11 +150,140 @@ tests/                pytest. Logic tests use their own fixtures; only test_demo
 
 ## API
 
-| Method | Path | Auth | Response |
-| --- | --- | --- | --- |
-| GET | `/health` | none | `200 {"status": "ok"}` when the database answers. `503 {"status": "unavailable"}` otherwise. |
+All responses are JSON. Every `/v1` endpoint needs the `X-API-Key` header and is read only (GET). The examples assume `KEY` holds a configured key, for example `KEY=$(grep ^HS_API_KEYS= .env | cut -d= -f2 | cut -d, -f1)`.
 
-The search endpoints (`/v1/listings`, `/v1/cities`) and API-key authentication come in the next change.
+| Method | Path | Auth | Purpose |
+| --- | --- | --- | --- |
+| GET | `/health` | none | `200 {"status": "ok"}` when the database answers. `503 {"status": "unavailable"}` otherwise. Nothing else is revealed. |
+| GET | `/v1/listings` | `X-API-Key` | Search canonical listings |
+| GET | `/v1/cities` | `X-API-Key` | Cities for the city filter |
+
+### `GET /v1/listings`
+
+```bash
+curl -s -H "X-API-Key: $KEY" "http://127.0.0.1:8000/v1/listings?city=Vienna&targetBudget=500000&pageSize=3"
+```
+
+| Parameter | Type and range | Meaning |
+| --- | --- | --- |
+| `city` | string, at most 100 characters | Exact city, ignoring case and surrounding spaces. A city that no listing has gives `400 unknown_city`. |
+| `minPrice`, `maxPrice` | integer, 0 to 100,000,000 | Inclusive price bounds. `minPrice > maxPrice` gives `400 invalid_price_range`. |
+| `minBedrooms` | integer, 0 to 20 | At least this many bedrooms |
+| `keyword` | string, at most 100 characters | Case-insensitive substring of the description, trimmed. Blank means no filter. `%` and `_` are literal. |
+| `targetBudget` | integer, 1 to 100,000,000 | Turns on the budget part of the score |
+| `sort` | `relevance` (default), `price_asc`, `price_desc`, `newest` | Sort order. Ties always follow the chain below. |
+| `page` | integer, 1 or more (default 1) | A page past the end gives `400 page_out_of_range`. Page 1 of an empty result is a normal `200`. |
+| `pageSize` | integer, 1 to 50 (default 6) | |
+
+Any other parameter is rejected with `422 unknown_parameter` (this catches typos like `minprice`).
+
+Response:
+
+```json
+{
+  "items": [
+    {
+      "source": "MLS_A", "id": "A5", "address": "55 Elm Ct", "city": "Vienna", "state": "VA",
+      "zip": "22180", "price": 470000, "bedrooms": 3, "bathrooms": 2.0, "sqft": 1300,
+      "listedDate": "2026-09-04", "status": "active",
+      "description": "Quiet cul-de-sac, walkable to Metro. No pets.",
+      "score": 68.6, "budgetFit": 0.94, "recency": 0.093, "alsoListedOn": ["MLS_B"]
+    }
+  ],
+  "page": 1, "pageSize": 3, "total": 1, "totalPages": 1, "sort": "relevance"
+}
+```
+
+(This is the output with only the sample data seeded, `make seed-sample`, on 2026-12-16. The listing is 103 days old, so its recency is low. With the demo data, Vienna has more recent listings that rank higher.)
+
+Only canonical listings appear (one per property; see [Duplicate merging](#duplicate-merging)), with every status included. `alsoListedOn` names the other feeds that list the same property. `budgetFit` is `null` without `targetBudget`. Coordinates are not returned.
+
+### `GET /v1/cities`
+
+```bash
+curl -s -H "X-API-Key: $KEY" http://127.0.0.1:8000/v1/cities
+# {"items":["Chantilly","Fairfax","Manassas","Reston","Springfield","Vienna"]}
+```
+
+These are the distinct cities of canonical listings, sorted. Spellings that differ only in case or spacing are merged, and the most common spelling is shown.
+
+### Errors
+
+Every error, including 404, 405 and 500, has the same shape:
+
+```json
+{"error": {"code": "invalid_parameter", "message": "pageSize: Input should be greater than or equal to 1.",
+           "field": "pageSize", "details": [{"field": "pageSize", "code": "invalid_parameter", "message": "..."}]}}
+```
+
+| Status | Code | When |
+| --- | --- | --- |
+| 400 | `invalid_price_range` | `minPrice` > `maxPrice` |
+| 400 | `unknown_city` | `city` matches no listing |
+| 400 | `page_out_of_range` | `page` is past the last page |
+| 401 | `unauthorized` | Missing or wrong `X-API-Key`. Both cases get the same body. |
+| 404 | `not_found` | Unknown path |
+| 405 | `method_not_allowed` | Any method other than GET on `/v1` |
+| 422 | `invalid_parameter` | Wrong type or out of range. `details` lists every bad field. |
+| 422 | `unknown_parameter` | Parameter not in the table above |
+| 500 | `internal_error` | Unexpected failure. The body is generic; details go to the server log with a request id. |
+
+422 means "this parameter is malformed". 400 means "the parameters are well-formed but the request can't be satisfied". The 400 checks run in a fixed order (price range, then city, then page), so the error is predictable. An unknown city returns 400 rather than an empty list, so a typo is never mistaken for "no homes". A known city where nothing matches the other filters returns `200` with an empty list.
+
+## Relevance scoring
+
+```
+recency   = 0.5 ^ (ageDays / 30)                         ageDays = today (UTC) - listedDate, at least 0
+budgetFit = max(0, 1 - |price - targetBudget| / targetBudget)
+
+score = 100 * (0.7 * budgetFit + 0.3 * recency)          with targetBudget
+score = 100 * recency                                    without it (budgetFit is null)
+```
+
+Worked example (today is 2026-12-16, `targetBudget` is 500,000):
+
+| Listing | price | listed | budgetFit | recency | score |
+| --- | --- | --- | --- | --- | --- |
+| A | 450,000 | 2026-12-16 | 1 - 50,000/500,000 = 0.9 | 0.5^0 = 1.0 | 100 * (0.63 + 0.30) = **93.0** |
+| B | 500,000 | 2026-11-16 | 1.0 | 0.5^(30/30) = 0.5 | 100 * (0.70 + 0.15) = **85.0** |
+| C | 1,000,000 | 2026-12-16 | 0 (clamped) | 1.0 | **30.0** |
+
+The design choices behind it:
+- **Budget fit is the main signal (0.7).** A buyer's budget is a hard constraint, while freshness is a preference. The fit falls off linearly and symmetrically: 10% over or under the target costs 10% of the fit, and at 100% away it reaches 0. It never goes negative, so a far-off price can't push a score below its recency part.
+- **Recency halves every 30 days (0.3).** New listings rise to the top, and older ones fade smoothly rather than dropping off at a cutoff. A listing dated in the future counts as listed today.
+- **Measured from today, at request time.** Scores reflect real freshness, so they change from day to day. That's why the demo dataset uses relative dates, and why tests freeze "today". The official sample listings (August and September 2026) score low on recency now. That's expected: they're months old.
+- **Without a target budget, the score is pure recency.** The `budgetFit: null` field tells the UI to show only the recency part.
+- **Rounding.** `score` has one decimal place, and `budgetFit` and `recency` have three. Sorting uses the rounded score, so two cards that show the same score are ordered by the visible tiebreaks rather than by invisible float differences.
+
+**Tiebreak chain.** Every sort ends in the same deterministic chain, so repeated requests and pages never reshuffle:
+
+| sort | keys, in order |
+| --- | --- |
+| `relevance` | score desc, listedDate desc, price asc, (source, id) asc |
+| `price_asc` | price asc, score desc, listedDate desc, (source, id) asc |
+| `price_desc` | price desc, score desc, listedDate desc, (source, id) asc |
+| `newest` | listedDate desc, score desc, price asc, (source, id) asc |
+
+On an equal score, the newer listing comes first, then the cheaper one, then `(source, id)` as a stable final key.
+
+### Trade-off: filtering in memory
+
+Each request loads all canonical rows and runs filter, score, sort and paginate in Python (`search/core.py`). That keeps one readable, unit-tested implementation of the rules (edge cases such as ties and inclusive bounds are plain function tests), and it is fast for hundreds to a few thousand listings. It is O(n) per request, though. The scaling path is to push the filters into SQL `WHERE` clauses (indexes on `is_canonical` and `city` already exist), score only the reduced set in Python, and later precompute or cache.
+
+## Security
+
+The intended deployment: the **browser never calls this API**. The Next.js server calls it on the browser's behalf and holds the key in a server-only environment variable. So:
+
+- **API key on every `/v1` route.** A router-level dependency compares `X-API-Key` against every configured key with `hmac.compare_digest`, without stopping at the first match. New routes under `/v1` are protected by default. A missing key and a wrong key get the same 401 with `WWW-Authenticate: ApiKey`.
+- **Strong configuration or no start.** The app refuses to start when `HS_API_KEYS` is empty, when any key is shorter than 32 characters, or when `HS_CORS_ORIGINS` contains `*`. The error names the setting, never the value. Keys are `SecretStr`, so they never appear in reprs or logs. The seed and migrations don't need a key.
+- **Rotation.** Put the new key next to the old one (`HS_API_KEYS=new,old`), move clients to the new key, then remove the old one.
+- **Generating keys.** `make secret` prints `secrets.token_urlsafe(32)` (43 characters). `.env` is gitignored, and `.env.example` holds placeholders only.
+- **Minimal public surface.** `/health` returns only the status. `/docs`, `/redoc` and `/openapi.json` return 404 unless `HS_ENABLE_DOCS=true` (`make dev` turns this on locally).
+- **No CORS by default.** No CORS headers are sent unless explicit origins are configured, and then only for GET without credentials.
+- **No leaks.** Unexpected errors return a generic 500. `/v1` responses carry `Cache-Control: no-store`, and every response carries `X-Content-Type-Options: nosniff`. The request log records method, path, status, duration and request id, never headers or query values. Tests assert that the key never appears in logs or responses.
+- **Read only and local.** Only GET exists on `/v1` (anything else gets 405). The dev server binds to `127.0.0.1`. Input sizes are bounded (city and keyword at most 100 characters, page size at most 50).
+
+Out of scope for now (tracked in the repository's `TODO.md`): user accounts or login, rate limiting, per-client scoped keys, and request signing. A shared static key authenticates *the frontend server*, not users.
 
 ## Notes
 
