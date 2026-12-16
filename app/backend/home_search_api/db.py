@@ -1,12 +1,10 @@
 """Database engine and session factory."""
 
 from collections.abc import Iterator
-from functools import lru_cache
 
+from fastapi import Request
 from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
-
-from home_search_api.config import get_settings
 
 
 class Base(DeclarativeBase):
@@ -22,12 +20,8 @@ def make_session_factory(engine: Engine) -> sessionmaker[Session]:
     return sessionmaker(bind=engine, expire_on_commit=False)
 
 
-@lru_cache
-def get_engine() -> Engine:
-    return make_engine(get_settings().database_url)
-
-
-def get_session() -> Iterator[Session]:
-    """FastAPI dependency: one session per request."""
-    with make_session_factory(get_engine())() as session:
+def get_session(request: Request) -> Iterator[Session]:
+    """FastAPI dependency: one session per request, from the app's own session factory."""
+    factory: sessionmaker[Session] = request.app.state.session_factory
+    with factory() as session:
         yield session
