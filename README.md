@@ -5,7 +5,7 @@ A real-estate home search app, built for an assessment in two phases:
 - **Phase 1: traditional search, end to end.** A FastAPI backend loads two MLS listing feeds into SQLite, merges cross-feed duplicates and serves search with filters, relevance scoring, sorting and pagination. A Next.js UI searches it through a server-side proxy.
 - **Phase 2: Search Assistant.** Shown only as a disabled visual preview. No assistant logic exists.
 
-The brief is in [`TASK.md`](TASK.md) and [`APP.md`](APP.md). Decisions and open questions are in [`TODO.md`](TODO.md). The plan was built as three OpenSpec changes under [`openspec/changes/`](openspec/changes/): `add-listing-data`, `add-listing-search-api` and `add-search-ui`.
+The brief is in [`TASK.md`](TASK.md) and [`APP.md`](APP.md). Decisions and open questions are in [`TODO.md`](TODO.md). The plan was built as three OpenSpec changes, `add-listing-data`, `add-listing-search-api` and `add-search-ui`, now archived under [`openspec/changes/archive/`](openspec/changes/archive/). The resulting requirements are the main specs in [`openspec/specs/`](openspec/specs/).
 
 ## Quick start
 
