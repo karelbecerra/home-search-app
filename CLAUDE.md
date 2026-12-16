@@ -4,18 +4,19 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository state
 
-No application code exists yet. The repo currently holds only the brief and references:
+Phase 1 is built incrementally as three OpenSpec changes in `openspec/changes/`: `add-listing-data` (backend foundation, ingest, seed), then `add-listing-search-api` (search API, API-key security), then `add-search-ui` (Next.js UI, proxy, Phase 2 preview). The backend exists in `app/backend/` (data model, ingest, seed, `/health`). There's no search API and no `app/frontend/` yet. Check `openspec list` and each change's `tasks.md` for progress.
 
 - `TASK.md`: the implementation brief and binding scope. It covers Phase 1 end to end and the Phase 2 visual preview.
 - `APP.md`: the product problem and data model. Its search requirements are part of Phase 1.
 - `home-search-demo.html`: a single-file visual reference for look and layout.
 - `sample_listings.json`: the official assessment data. The backend seeds it into SQLite. Never edit it.
-- Demo dataset (planned, e.g. `data/demo_listings.json`): recent demo listings, seeded alongside the sample data. See D4 in `TODO.md`.
+- `data/demo_listings.json`: 42 recent demo listings (`listedDaysAgo` instead of `listedDate`), seeded alongside the sample data. See D4 in `TODO.md`.
 - `TODO.md`: open questions, confirmed decisions (D1, D2, …) and ideas for later. Read it before designing. When an open question gets answered, move it to Decided.
 - `PRINCIPLES.md`: Divide and Conquer, plus Incremental Development (see below).
-- `openspec/`: OpenSpec spec-driven workflow (`schema: spec-driven`). `openspec/specs/` is empty so far.
+- `openspec/`: OpenSpec spec-driven workflow (`schema: spec-driven`). `openspec/specs/` fills as changes are archived.
+- `README.md` (root) and `app/backend/README.md`: setup, seeding, configuration and the duplicate-merging rule.
 
-When you scaffold the app, update the Commands and Architecture sections below so they match what actually exists.
+When you add or change commands or layout, update the Commands and Architecture sections below so they match what actually exists.
 
 ## Tech stack
 
@@ -41,26 +42,20 @@ Full rules: `add-listing-data` design D-0 and `TODO.md` D8.
 
 ## Commands
 
-These are the planned commands; confirm them against `package.json` / `pyproject.toml` once they exist.
+Backend (`cd app/backend`, uv; each `make` target wraps the command next to it; `make help` lists them):
+- `make setup` / `uv sync`: install dependencies
+- `make migrate` / `uv run alembic upgrade head`: create or migrate the SQLite schema (`app/backend/home_search.db`)
+- `uv run alembic revision --autogenerate -m "msg"`: new migration after changing `home_search_api/models.py`
+- `make seed` / `uv run python -m home_search_api.ingest.seed`: load the root `sample_listings.json` plus `data/demo_listings.json` (idempotent, atomic)
+- `make seed-sample` / `uv run python -m home_search_api.ingest.seed --no-demo`: sample data only (removes demo rows)
+- `make dev` / `uv run fastapi dev home_search_api/main.py --host 127.0.0.1`: dev server on port 8000
+- `make test` / `uv run pytest`: all tests
+- `uv run pytest tests/test_seed.py::test_seeding_twice_is_idempotent`: a single test
+- `make lint`: `ruff check`, `ruff format --check`, `mypy` (strict); `make format` applies fixes
 
-Frontend (`cd app/frontend`, pnpm):
-- `pnpm dev`: dev server
-- `pnpm build`: production build
-- `pnpm lint`
-- `pnpm typecheck`: type check (`tsc --noEmit`)
-- `pnpm test` / `pnpm test src/lib/search/validate.test.ts`: all Vitest tests / a single file
-- `pnpm dlx shadcn@latest add <component>`: add a shadcn/ui component
+Root (orchestration; it only delegates to `app/backend`): `make setup migrate seed`, `make seed-sample`, `make dev-backend`, `make test-backend`, `make lint-backend`.
 
-Backend (`cd app/backend`, uv; `make` targets wrap these):
-- `uv sync`: install dependencies
-- `uv run alembic upgrade head`: create or migrate the SQLite schema
-- `uv run alembic revision --autogenerate -m "msg"`: new migration
-- `uv run python -m home_search_api.ingest.seed [--no-demo]`: load the root `sample_listings.json` plus the demo dataset (must be idempotent); `--no-demo` loads the sample data only
-- `uv run fastapi dev home_search_api/main.py`: dev server
-- `uv run pytest`: run all tests
-- `uv run pytest tests/test_core_score.py::test_name -q`: run a single test
-
-Root (orchestration): `make setup env migrate seed dev`, `make test`, `make lint`, `make build`.
+Planned for later changes (not there yet): `make secret` (change 2); the frontend under `app/frontend` with `pnpm dev`, `pnpm build`, `pnpm lint`, `pnpm typecheck`, `pnpm test` (Vitest), plus root `make env`, `make dev`, `make test`, `make lint`, `make build` (change 3).
 
 OpenSpec: use `/opsx:propose`, `/opsx:apply` or `/opsx:apply-poc`, `/opsx:archive`, `/opsx:explore`, `/opsx:sync`, `/opsx:update` (skills live in `.claude/skills/openspec-*`). The CLI is `openspec`.
 
@@ -82,6 +77,12 @@ The phase boundary is by **feature**, not by layer. Phase 1 is full stack. Every
 
 ## Architecture guidance
 
+- Backend as built (`app/backend/home_search_api`):
+  - `config.py`: settings with the `HS_` prefix; relative paths resolve against `app/backend/`.
+  - `db.py` and `models.py`: a single `listings` table holding raw records plus `property_key`, `is_canonical` and `is_demo`.
+  - `ingest/`: `records.py` (strict Pydantic validation; the plain `ListingRecord` dataclass), pure `normalize.py` and `merge.py`, `loader.py` (collects all errors, converts `listedDaysAgo`), and `seed.py` (one transaction, recomputes canonical flags).
+  - Change 2 adds `search/` (pure core plus repo) and `api/` in the same style.
+  - Tests use fixtures from `tests/factories.py` and a migrated temporary SQLite database from `tests/conftest.py`.
 - Backend: keep filter, score and paginate logic as pure functions over listing records, separate from FastAPI routes and SQLAlchemy queries, so the core logic can be unit-tested without HTTP or a DB. Routes validate input (Pydantic), call the core, and map domain errors to 4xx responses with a clear message.
 - Frontend: put all API calls in one small client module with typed request/response shapes that mirror the backend schemas. Components receive data and callbacks through props. The browser calls only same-origin Next.js route handlers (`/api/listings`, `/api/cities`). Those forward to FastAPI with `X-API-Key`, read from server-only env vars (`BACKEND_API_URL`, `BACKEND_API_KEY`; never `NEXT_PUBLIC_`). CORS stays off on the backend. See `TODO.md` D5.
 - Suggested components: `Header`, `SearchAssistantPreview`, `FilterPanel`, `ResultsView`, `PropertyCard`, `Pagination`.

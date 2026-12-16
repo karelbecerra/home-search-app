@@ -1,0 +1,14 @@
+# Python / uv
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+dist/
+
+# Local env and data
+.env
+*.db
+*.db-journal
+*.sqlite3
