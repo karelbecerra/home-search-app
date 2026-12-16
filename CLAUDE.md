@@ -9,7 +9,9 @@ No application code exists yet. The repo currently holds only the brief and refe
 - `TASK.md`: the implementation brief and binding scope. It covers Phase 1 end to end and the Phase 2 visual preview.
 - `APP.md`: the product problem and data model. Its search requirements are part of Phase 1.
 - `home-search-demo.html`: a single-file visual reference for look and layout.
-- `sample_listings.json`: the only listing data. The backend seeds it into SQLite.
+- `sample_listings.json`: the official assessment data. The backend seeds it into SQLite. Never edit it.
+- Demo dataset (planned, e.g. `data/demo_listings.json`): recent demo listings, seeded alongside the sample data. See D4 in `TODO.md`.
+- `TODO.md`: open questions, confirmed decisions (D1, D2, …) and ideas for later. Read it before designing. When an open question gets answered, move it to Decided.
 - `PRINCIPLES.md`: Divide and Conquer, plus Incremental Development (see below).
 - `openspec/`: OpenSpec spec-driven workflow (`schema: spec-driven`). `openspec/specs/` is empty so far.
 
@@ -38,7 +40,7 @@ Backend (`cd backend`, uv):
 - `uv sync`: install dependencies
 - `uv run alembic upgrade head`: create or migrate the SQLite schema
 - `uv run alembic revision --autogenerate -m "msg"`: new migration
-- `uv run python -m app.seed`: load `../sample_listings.json` (must be idempotent)
+- `uv run python -m app.seed`: load `../sample_listings.json` plus the demo dataset (must be idempotent); a flag such as `--no-demo` loads the sample data only
 - `uv run fastapi dev app/main.py`: dev server
 - `uv run pytest`: run all tests
 - `uv run pytest tests/test_scoring.py::test_name -q`: run a single test
@@ -50,7 +52,7 @@ OpenSpec: use `/opsx:propose`, `/opsx:apply` or `/opsx:apply-poc`, `/opsx:archiv
 The phase boundary is by **feature**, not by layer. Phase 1 is full stack. Everything that belongs to the Search Assistant is Phase 2 and must not exist beyond a static UI preview.
 
 **Phase 1: traditional search, end to end. Build it now; it is visually primary.**
-- Backend: SQLite listings table seeded from `sample_listings.json`, and a search endpoint with filters (city, minPrice, maxPrice, minBedrooms, description keyword), `targetBudget` and recency-based relevance scoring, sorting (relevance / price / newest), and pagination (page, pageSize, total, totalPages).
+- Backend: SQLite listings table seeded from `sample_listings.json` and the demo dataset, and a search endpoint with filters (city, minPrice, maxPrice, minBedrooms, description keyword), `targetBudget` and recency-based relevance scoring, sorting (relevance / price / newest), and pagination (page, pageSize, total, totalPages).
 - Validation: invalid input returns a clear error response (minPrice > maxPrice, negative values, pageSize <= 0, page < 1, unknown or no-match city). It must never crash, return a silent empty result or return wrong data.
 - Tests: no matches, tied scores (deterministic tiebreak), invalid filters, pagination boundaries.
 - Frontend: header "Home Search", title and description, filter sidebar with Apply and Reset, results with count, sort dropdown, property cards (at least address, price, bedrooms and relevance score), pagination, and loading / no-results / error states. Filter state uses plain React state with TypeScript types. Client validation mirrors the server rules, but the server is the source of truth.
@@ -59,7 +61,7 @@ The phase boundary is by **feature**, not by layer. Phase 1 is full stack. Every
 - A visible panel near the top with a "Coming in Phase 2" badge, a short natural-language explanation, an example prompt ("Find me a 3-bedroom home in Vienna under $500,000 near Metro."), and a **disabled** input and **disabled** Send button.
 - Forbidden: chat logic, NL parsing, AI/LLM calls, agent behavior, hidden/dormant handlers, feature flags or toggles, and any assistant endpoints, backend services, tables or data. The component should be purely presentational, with no state and no event handlers.
 
-**Data rule:** `sample_listings.json` reaches the app **only** through the backend seed. The frontend never imports it and never hard-codes listings. No other mock or fabricated listing data.
+**Data rule:** listing data reaches the app **only** through the backend seed, from exactly two sources: `sample_listings.json` (unchanged) and the separate demo dataset. Demo records store `listedDaysAgo`, which the seed turns into `listedDate` at seed time so recency stays meaningful. The frontend never imports either file and never hard-codes listings. No other mock or fabricated listing data. Tests use their own fixtures, never the demo file.
 
 ## Architecture guidance
 
@@ -70,8 +72,8 @@ The phase boundary is by **feature**, not by layer. Phase 1 is full stack. Every
 ## Domain notes
 
 - `id` is unique only **per source**. Use `(source, id)` as the identity key everywhere (DB unique constraint, seed upserts, React keys).
-- Feeds overlap: the same property appears from MLS_A and MLS_B with slightly different address, zip, price and description strings (e.g. A1/B7, A5/B11). City/state/zip may be inconsistent. Any dedup or normalization (e.g. case-insensitive city match) is a deliberate decision, documented in the README.
-- The scoring formula is our design (budget fit plus recency). The README must explain it and its trade-offs.
+- Feeds overlap: the same property appears from MLS_A and MLS_B with slightly different address, zip, price and description strings (e.g. A1/B7, A5/B11). City/state/zip may be inconsistent. Duplicates are merged at ingest: every raw record is kept, and the record with the newest `listedDate` in each group is the one searched (D1 in `TODO.md`). Other normalization (e.g. case-insensitive city match) is a deliberate decision, documented in the README.
+- The scoring formula is our design: budget fit plus recency, with recency measured from the current date (D2 and D3 in `TODO.md`). Scoring functions take `now` as a parameter so tests are deterministic. The README must explain the formula and its trade-offs.
 
 ## Using the reference HTML
 

@@ -13,7 +13,12 @@ Phase 1 is a complete full-stack slice: UI → API → database.
 ### Backend
 
 - A FastAPI service backed by SQLite (SQLAlchemy 2.0 models, Alembic migrations).
-- A seed command that loads `sample_listings.json` into the database. It must be idempotent: running it twice must not duplicate rows.
+- A seed command that loads `sample_listings.json` and the demo dataset (see below) into the database. It must be idempotent: running it twice must not duplicate rows.
+- A separate demo dataset of recent listings, so recency scoring and pagination are visible in a realistic way:
+  - It lives in its own file, apart from `sample_listings.json`, which stays unchanged.
+  - Records store `listedDaysAgo` instead of a fixed date. The seed converts it to `listedDate` when it runs, so the data stays recent after every reseed.
+  - The seed can skip it with an option, to load only the official sample data.
+  - Tests do not depend on it; they use their own fixtures.
 - Listing identity is `(source, id)`, because `id` is only unique per source.
 - A search endpoint that supports:
   - Filters: `city`, `minPrice`, `maxPrice`, `minBedrooms`, and `keyword` (matched against the description).
@@ -49,7 +54,7 @@ Phase 1 is a complete full-stack slice: UI → API → database.
   - Loading state, no-results state and error state (including validation errors returned by the API)
 - Filter inputs and reset actions use standard React state.
 - Client-side validation mirrors the server rules (e.g. minimum price <= maximum price) for fast feedback. The server remains the source of truth.
-- All listing data comes from the API. The frontend must not import `sample_listings.json` or hard-code listings.
+- All listing data comes from the API. The frontend must not import `sample_listings.json` or the demo dataset, and must not hard-code listings.
 
 ## Phase 2 — Search Assistant (Visual preview only)
 
@@ -80,7 +85,7 @@ Do not create:
 - Anything that implements or prepares the Search Assistant beyond its static preview (see Phase 2)
 - AI, LLM or NLP integrations
 - External service integrations
-- Mock data, fake property cards or fabricated listings. `sample_listings.json`, loaded into the database through the seed command, is the only listing data.
+- Mock data, fake property cards or fabricated listings outside the two seeded datasets. `sample_listings.json` and the separate demo dataset, both loaded into the database through the seed command, are the only listing data.
 
 ## Technology
 
@@ -150,7 +155,7 @@ Phase 2:
 ## Acceptance Criteria
 
 1. The application (frontend and backend) runs locally.
-2. The sample listings are loaded into SQLite through the seed command.
+2. The sample listings and the demo dataset are loaded into SQLite through the seed command, and the demo dataset can be skipped.
 3. The filter form is interactive and returns ranked, paginated results from the API.
 4. Validation works on both client and server, and invalid input produces clear error messages.
 5. Reset works.
