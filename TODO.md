@@ -1,73 +1,16 @@
 # TODO: open questions
 
-Open questions from exploring the assessment (2026-12-16). Each one has a suggested default; a question stays open until it is confirmed. When one is answered, move it to **Decided** with the answer.
+Open questions, decisions and ideas from exploring the assessment (started 2026-12-16). A question stays open until it is confirmed. When one is answered, move it to **Decided** with the answer.
 
 Sources: `TASK.md`, `APP.md`, `sample_listings.json`, `home-search-demo.html`.
 
 ## Open
 
-### Data and identity
-1. **Duplicate-handling follow-ups** (the main question is decided, see D1):
-   - 1a. Tiebreak when duplicate records share the same `listedDate`. Suggested: `(source, id)` ascending.
-   - 1b. Show an "Also listed on MLS_B" hint on cards that merge duplicates? Suggested: yes (cheap, because the group size is already known).
-2. **Status.** The data has `active`, `pending` and `sold`, but no status filter is required. Should results include all statuses, active only, or active plus pending?
-   - Suggested default: return every status and show a status badge on each card. A status filter stays out of scope unless requested.
-3. **City normalization.** The brief says cities "may contain minor inconsistencies" (the sample data is clean). Should matching be case- and whitespace-insensitive?
-   - Suggested default: yes. Trim the value and match case-insensitively. No fuzzy matching.
-
-### Search semantics
-4. **"City with no matches".** Should an unknown city be a 400 error or a 200 with an empty list?
-   - Suggested default: a city not in the dataset returns 400 with a clear message. A known city whose other filters remove every result returns 200 with an empty list, and the UI shows the no-results state.
-5. **Keyword matching.** Substring or whole word? For several words: an exact phrase, or all words in any order? Note that "pets" matches "no pets".
-   - Suggested default: case-insensitive substring match of the trimmed phrase. The README notes the negation limitation.
-6. **Page past the end** (`page > totalPages`): error, empty list, or clamp to the last page?
-   - Suggested default: return 400 with a clear message. Page 1 of an empty result is valid and returns 200 with `totalPages = 0`.
-7. **pageSize.** Fixed or user-selectable? What default and maximum?
-   - Suggested default: default 6 (the grid fits it), maximum 50, and the API rejects values of 0 or less and values over 50. The UI uses a fixed size.
-8. **Price sort direction.** Low to high only, or both directions?
-   - Suggested default: two options, "Price: low to high" and "Price: high to low". Otherwise follow TASK.md strictly (Relevance / Price / Newest), with Price meaning low to high.
-
-### Scoring
-9. *(Decided, see D2.)*
-10. *(Decided, see D3.)*
-11. **Tiebreak order.**
-    - Suggested default: score descending, then `listedDate` descending, then price ascending, then `(source, id)` ascending.
-
-11b. *(Decided, see D3.)*
-
-### Demo data (direction decided in D4, details open)
-21. **Size and coverage.** How many demo listings, and which cities?
-    - Suggested default: about 40 listings across the 6 sample cities (enough for several pages per city), prices about $300k–$900k, 1–5 bedrooms.
-22. **Source label.** Should demo listings use their own source (e.g. `DEMO`), or look like the real feeds (`MLS_A` / `MLS_B`)?
-    - Suggested default: `MLS_A` / `MLS_B`, so cross-feed duplicates can be demonstrated, plus an `is_demo` marker (a column or a separate file) so the data can be told apart and removed. Alternative: a `DEMO` source, which is more honest but can't show cross-feed merging.
-23. **Built in or optional.** Should the seed load demo data by default or only behind a flag?
-    - Suggested default: loaded by default for a nice local demo; `--no-demo` (or `--sample-only`) loads only the official `sample_listings.json`. Tests never depend on demo data.
-24. **Static or generated.** Hand-written JSON, or a generator script with a fixed random seed?
-    - Suggested default: hand-written JSON with `listedDaysAgo` (easy to review, with realistic descriptions). A generator can come later.
-25. **Edge cases to include deliberately.** Suggested: 2–3 cross-feed duplicate pairs (including a unit/apartment pair at the same coordinates), pending and sold listings, an exact score tie, a listing listed today (age 0), and keywords such as Metro, garage, pool and yard.
-
-### API and validation
-12. **Error response shape.** Keep FastAPI's default 422 body, or use a custom envelope?
-    - Suggested default: one consistent body, `{ "error": { "code", "message", "field" } }`, with status 400 for domain errors and 422 for type errors also mapped to that body, so the UI can show field-level messages.
-13. **City options in the UI.** A free-text input, or a dropdown fed by a `GET /cities` endpoint?
-    - Suggested default: a dropdown from `GET /cities` for better UX. The API still validates the city.
-
-### Frontend
-14. **URL state.** Should filters, sort and page live in the query string, so searches can be shared and the back button works?
-    - Suggested default: yes, kept in the URL. Inputs stay as local React state until Apply.
-15. **Data fetching.** Client-side fetch, or Next.js server components?
-    - Suggested default: client-side fetch through one typed API client, which makes the loading and error states explicit and simple.
-16. **Card imagery.** The data has no photos. Use the demo's neutral SVG house illustration, or no image?
-    - Suggested default: a decorative neutral illustration, marked `aria-hidden`.
-17. **Frontend tests.** Required, or are backend tests enough for the assessment?
-    - Suggested default: backend pytest is required. On the frontend, a few Vitest tests for the validation helper only.
-
 ### Delivery
 18. **Timebox or deadline** for the assessment? This decides how much polish goes in beyond the requirements.
-19. **One-command run.** Is a root `Makefile` (or `docker compose`) expected, or are separate frontend and backend instructions enough?
-    - Suggested default: a root `Makefile` with `setup`, `seed`, `dev`, `test` and `build` targets, and no Docker.
-20. **How the work is split.** Four changes (listing-data, listing-search, search-ui, assistant-preview with README), or combine data and search into one backend slice?
-    - Suggested default: four small changes, one pull request each.
+
+### Copy
+26. Exact copy text for the page title and description, the empty state and the error state (see `add-search-ui` design, Open Questions). Can be refined during review.
 
 ## Decided
 
@@ -100,7 +43,7 @@ Sources: `TASK.md`, `APP.md`, `sample_listings.json`, `home-search-demo.html`.
 - The API returns `score`, `budgetFit` and `recency` (the latter two are `null` when not applicable), so the UI can show the breakdown and the scoring is transparent.
 - The weights were not raised to compensate for the stale sample data, because that would undo D2's production-realistic intent.
 
-### D4. Add recent demo listing data (2026-12-16), details open (questions 21–25)
+### D4. Add recent demo listing data (2026-12-16); details accepted in D7
 - **Decision:** add more recent dummy listings so the app feels real, with recency (D2) and pagination visibly working.
 - **Conflict resolved:** TASK.md and CLAUDE.md now allow a clearly separated demo dataset, seeded alongside `sample_listings.json`. The ban on any other mock data or hard-coded listings stays.
 - **Design direction:**
@@ -109,6 +52,56 @@ Sources: `TASK.md`, `APP.md`, `sample_listings.json`, `home-search-demo.html`.
   - Demo records store `listedDaysAgo` instead of a fixed date. The seed converts it to `listedDate = today - listedDaysAgo`, so the data stays recent after every reseed (otherwise D2 makes it go stale within weeks).
   - Demo data reaches the app only through the backend seed, the same rule as the sample data. The frontend never imports it.
   - Tests use their own small fixtures, never the demo file.
+
+### D5. Security model: server-held API key (2026-12-16)
+- **Decision:** the FastAPI `/v1` endpoints require `X-API-Key`. Only the Next.js server holds the key (server-only env vars `BACKEND_API_URL` and `BACKEND_API_KEY`), and it proxies the browser's requests through `/api/listings` and `/api/cities`. The browser never calls FastAPI and never sees the key. Still no user login.
+- **Hardening included:**
+  - constant-time comparison, and multiple keys for rotation
+  - the backend refuses to start without a key of 32 or more characters
+  - public `/health` returns only `{"status": "ok"}`
+  - docs off by default, no CORS by default (a wildcard is rejected)
+  - generic 500 responses, keys never logged
+  - the proxy allowlists parameters and uses fixed paths, a timeout and generic 502/504 errors
+  - CSP and security headers on pages, `make secret` and `make env` for key generation
+- Rejected: a public `NEXT_PUBLIC_` token (no real protection), JWT and user auth (out of scope).
+- Specs: `api-access-control` (change `add-listing-search-api`), `search-api-proxy` (change `add-search-ui`).
+
+### D6. Phase 1 split into three OpenSpec changes (2026-12-16)
+1. `add-listing-data`: backend scaffold, schema, ingest and duplicate merging, seed with sample and demo data, `/health`.
+2. `add-listing-search-api`: search core, scoring, validation and error envelope, API-key security, `/v1/listings`, `/v1/cities`.
+3. `add-search-ui`: Next.js and shadcn/ui, server-side proxy, search page, the Phase 2 Search Assistant preview (static, disabled), final README.
+- Apply and archive them in this order. Each change lands its own tests and docs.
+
+### D7. Suggested defaults accepted for Phase 1 (2026-12-16)
+The user accepted the suggested defaults for the remaining open questions. They are recorded in the three changes' designs and can still be changed during review.
+- **1a** Duplicate tie on `listedDate`: the `(source, id)` that sorts first wins.
+- **1b** Show "Also listed on MLS_B" on merged cards: yes.
+- **2** Status: return every status, with a status badge on cards. No status filter.
+- **3** City matching: trimmed and case-insensitive. No fuzzy matching.
+- **4** Unknown city: 400 `unknown_city`. A known city with zero results: 200 with an empty list.
+- **5** Keyword: trimmed, case-insensitive substring. Wildcards are literal. A blank keyword counts as absent. The "no pets" limitation is documented.
+- **6** Page past the end: 400 `page_out_of_range`. Page 1 of an empty result: 200, `totalPages` 0.
+- **7** pageSize: default 6, from 1 to 50. The UI uses a fixed size.
+- **8** Sort options: `relevance`, `price_asc`, `price_desc`, `newest`.
+- **11** Tiebreak chain: score descending, `listedDate` descending, price ascending, `(source, id)` ascending. Ranking uses the score rounded to one decimal.
+- **12** Error body `{ error: { code, message, field, details } }`. 422 for malformed, out-of-range or unknown parameters; 400 for unsatisfiable requests.
+- **13** City dropdown fed by `GET /v1/cities` (through the proxy).
+- **14** Filters, sort and page in the URL. Inputs are local state until Apply.
+- **15** Client-side fetching through one typed client and the same-origin proxy (per D5).
+- **16** A decorative neutral SVG illustration on cards (`aria-hidden`).
+- **17** Frontend tests with Vitest: validation, URL mapping, the proxy, and the assistant preview.
+- **19** A root `Makefile` (`setup`, `env`, `migrate`, `seed`, `dev`, `test`, `lint`, `build`). No Docker.
+- **21–25** Demo data: about 40 hand-written records with `listedDaysAgo`, MLS_A/MLS_B sources with `D`-prefixed ids plus an `is_demo` flag, loaded by default with `--no-demo` to skip, and the agreed edge cases included.
+
+### D8. Split-ready monorepo layout under `app/` (2026-12-16)
+- **Decision:** every main component lives in its own folder under `app/` (`app/backend/`, the future `home-search-api`; `app/frontend/`, the future `home-search-web`). The assessment files, planning (`openspec/`) and docs stay in the root.
+- **Rules:**
+  - no cross-component imports or relative paths; the components talk only over the HTTP API
+  - each component is self-contained (manifest, lockfile, Makefile or scripts, README, `.env.example`, `.gitignore`, tests) and runnable from its own folder
+  - the root `Makefile` only delegates
+- The Python package is `home_search_api`, which avoids an `app/backend/app/` path.
+- **Temporary exception (user decision):** seed data stays in the root (`sample_listings.json`, `data/demo_listings.json`), and the backend reads it through `HS_SAMPLE_PATH` and `HS_DEMO_PATH`. Refactor after the MVP (see "Post-MVP refactors").
+- Captured in `add-listing-data` design D-0, the change 3 design D-8, the split-readiness checks in the tasks, and `CLAUDE.md`.
 
 ## Ideas for later
 
@@ -124,3 +117,22 @@ Sources: `TASK.md`, `APP.md`, `sample_listings.json`, `home-search-demo.html`.
 - Field-level merge ("golden record"): take each field from the most trusted or freshest source instead of the whole winning record.
 - Price-change history: keep the losing records' prices as a "price history" or "listed elsewhere at $X" detail.
 - Re-merge on every ingest: recompute the canonical record for affected groups when new feed data arrives, and record that the merge happened.
+
+### Security hardening (beyond Phase 1)
+- Rate limiting on the proxy and the backend (per IP or per key).
+- Nonce-based CSP through Next.js middleware, removing `'unsafe-inline'` for scripts.
+- Per-client keys with scopes, and key expiry or audit logging.
+- Real user authentication, if accounts or saved searches are ever added.
+
+### Performance and scale
+- Server-render the first results page from `searchParams` (the server already holds the key).
+- Push filters into SQL `WHERE` and keep scoring in Python on the reduced set. Add indexes on price and bedrooms.
+- Recompute canonical flags only for affected groups at ingest.
+
+### Post-MVP refactors
+- **Move seed data into the backend:** relocate `data/demo_listings.json` and a copy of `sample_listings.json` into `app/backend/data/`, point the `HS_SAMPLE_PATH` and `HS_DEMO_PATH` defaults there, and decide whether the root keeps the assessment file only as a reference. This removes the last cross-component reference before a repo split.
+- **Generated API types:** export the backend OpenAPI schema (`app/backend/openapi.json`) and generate the frontend's TypeScript types from it, instead of mirroring them by hand. This keeps the contract in sync across separate repos.
+- **Per-component CI and CLAUDE.md:** a CI workflow and a short `CLAUDE.md` per component, so each one carries its own guidance after the split.
+
+## Future proposals
+- **Phase 2: Search Assistant.** Natural-language search that maps text to the existing search filters. It needs its own exploration and proposal (scope, model or provider choice, safety, cost, evaluation). Until then, the preview stays static and disabled (spec `search-assistant-preview`).

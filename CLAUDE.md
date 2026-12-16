@@ -23,27 +23,44 @@ When you scaffold the app, update the Commands and Architecture sections below s
 - Backend: FastAPI, SQLite, SQLAlchemy 2.0 (typed `Mapped[]` / `mapped_column` style), Alembic migrations. The Python environment is managed with `uv`.
 - Quality bar: polished, fast, responsive consumer product. Looks and UX matter.
 
-Intended layout: `frontend/` (Next.js) and `backend/` (FastAPI, uv project), side by side at the repo root.
+## Repository layout (split-ready monorepo)
+
+```
+./            assessment files and docs (TASK.md, APP.md, TODO.md, sample_listings.json, data/), openspec/, root Makefile
+app/backend/  FastAPI service, Python package `home_search_api`   (future repo: home-search-api)
+app/frontend/ Next.js app                                          (future repo: home-search-web)
+```
+
+Each component must stay splittable into its own repository:
+- No imports or relative paths across components. They talk only over the HTTP API (`/v1`). The frontend keeps its own TypeScript mirror of the API types.
+- Each component is self-contained: its own manifest and lockfile, Makefile or `package.json` scripts, `README.md`, `.env.example`, `.gitignore` and tests, runnable from its own folder.
+- The root `Makefile` only delegates (`$(MAKE) -C app/backend …`, `pnpm --dir app/frontend …`) plus the cross-component `env` and `dev` targets.
+- Single known exception (temporary, until after the MVP): the backend seed reads the root `sample_listings.json` and `data/demo_listings.json` through `HS_SAMPLE_PATH` and `HS_DEMO_PATH`. Don't add other cross-boundary references.
+
+Full rules: `add-listing-data` design D-0 and `TODO.md` D8.
 
 ## Commands
 
 These are the planned commands; confirm them against `package.json` / `pyproject.toml` once they exist.
 
-Frontend (`cd frontend`, pnpm):
+Frontend (`cd app/frontend`, pnpm):
 - `pnpm dev`: dev server
 - `pnpm build`: production build
 - `pnpm lint`
-- `pnpm exec tsc --noEmit`: type check
+- `pnpm typecheck`: type check (`tsc --noEmit`)
+- `pnpm test` / `pnpm test src/lib/search/validate.test.ts`: all Vitest tests / a single file
 - `pnpm dlx shadcn@latest add <component>`: add a shadcn/ui component
 
-Backend (`cd backend`, uv):
+Backend (`cd app/backend`, uv; `make` targets wrap these):
 - `uv sync`: install dependencies
 - `uv run alembic upgrade head`: create or migrate the SQLite schema
 - `uv run alembic revision --autogenerate -m "msg"`: new migration
-- `uv run python -m app.seed`: load `../sample_listings.json` plus the demo dataset (must be idempotent); a flag such as `--no-demo` loads the sample data only
-- `uv run fastapi dev app/main.py`: dev server
+- `uv run python -m home_search_api.ingest.seed [--no-demo]`: load the root `sample_listings.json` plus the demo dataset (must be idempotent); `--no-demo` loads the sample data only
+- `uv run fastapi dev home_search_api/main.py`: dev server
 - `uv run pytest`: run all tests
-- `uv run pytest tests/test_scoring.py::test_name -q`: run a single test
+- `uv run pytest tests/test_core_score.py::test_name -q`: run a single test
+
+Root (orchestration): `make setup env migrate seed dev`, `make test`, `make lint`, `make build`.
 
 OpenSpec: use `/opsx:propose`, `/opsx:apply` or `/opsx:apply-poc`, `/opsx:archive`, `/opsx:explore`, `/opsx:sync`, `/opsx:update` (skills live in `.claude/skills/openspec-*`). The CLI is `openspec`.
 
@@ -66,7 +83,7 @@ The phase boundary is by **feature**, not by layer. Phase 1 is full stack. Every
 ## Architecture guidance
 
 - Backend: keep filter, score and paginate logic as pure functions over listing records, separate from FastAPI routes and SQLAlchemy queries, so the core logic can be unit-tested without HTTP or a DB. Routes validate input (Pydantic), call the core, and map domain errors to 4xx responses with a clear message.
-- Frontend: put all API calls in one small client module with typed request/response shapes that mirror the backend schemas. Components receive data and callbacks through props. The API base URL comes from an env var (e.g. `NEXT_PUBLIC_API_BASE_URL`). The backend needs CORS enabled for the frontend dev origin.
+- Frontend: put all API calls in one small client module with typed request/response shapes that mirror the backend schemas. Components receive data and callbacks through props. The browser calls only same-origin Next.js route handlers (`/api/listings`, `/api/cities`). Those forward to FastAPI with `X-API-Key`, read from server-only env vars (`BACKEND_API_URL`, `BACKEND_API_KEY`; never `NEXT_PUBLIC_`). CORS stays off on the backend. See `TODO.md` D5.
 - Suggested components: `Header`, `SearchAssistantPreview`, `FilterPanel`, `ResultsView`, `PropertyCard`, `Pagination`.
 
 ## Domain notes
