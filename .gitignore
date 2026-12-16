@@ -1,3 +1,6 @@
+# Project specific files
+*.diff
+
 # OS / editors
 .DS_Store
 .vscode/
