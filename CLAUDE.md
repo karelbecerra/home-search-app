@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository state
 
-Phase 1 is built incrementally as three OpenSpec changes in `openspec/changes/`: `add-listing-data` (backend foundation, ingest, seed), then `add-listing-search-api` (search API, API-key security), then `add-search-ui` (Next.js UI, proxy, Phase 2 preview). Phase 1 is complete: the backend in `app/backend/` (data model, ingest, seed, `/health`, and the API-key protected search API `/v1/listings`, `/v1/cities`) and the Next.js UI in `app/frontend/` (search page, same-origin proxy, Phase 2 preview). Check `openspec list` and each change's `tasks.md` for progress; the changes are archived in order once reviewed.
+Phase 1 was built incrementally as three OpenSpec changes, now archived in `openspec/changes/archive/`: `add-listing-data` (backend foundation, ingest, seed), then `add-listing-search-api` (search API, API-key security), then `add-search-ui` (Next.js UI, proxy, Phase 2 preview). Phase 1 is complete: the backend in `app/backend/` (data model, ingest, seed, `/health`, and the API-key protected search API `/v1/listings`, `/v1/cities`) and the Next.js UI in `app/frontend/` (search page, same-origin proxy, Phase 2 preview). The current requirements live in the main specs under `openspec/specs/` (`listing-ingestion`, `listing-search`, `api-access-control`, `search-api-proxy`, `search-ui`, `search-assistant-preview`). New work starts as a new change (`/opsx:propose`); `openspec list` shows active changes.
 
 - `TASK.md`: the implementation brief and binding scope. It covers Phase 1 end to end and the Phase 2 visual preview.
 - `APP.md`: the product problem and data model. Its search requirements are part of Phase 1.
@@ -13,7 +13,7 @@ Phase 1 is built incrementally as three OpenSpec changes in `openspec/changes/`:
 - `data/demo_listings.json`: 42 recent demo listings (`listedDaysAgo` instead of `listedDate`), seeded alongside the sample data. See D4 in `TODO.md`.
 - `TODO.md`: open questions, confirmed decisions (D1, D2, …) and ideas for later. Read it before designing. When an open question gets answered, move it to Decided.
 - `PRINCIPLES.md`: Divide and Conquer, plus Incremental Development (see below).
-- `openspec/`: OpenSpec spec-driven workflow (`schema: spec-driven`). `openspec/specs/` fills as changes are archived.
+- `openspec/`: OpenSpec spec-driven workflow (`schema: spec-driven`). `openspec/specs/` holds the main specs, updated when a change is archived; `openspec/changes/archive/` keeps the archived changes with their proposals, designs and tasks.
 - `README.md` (root) and `app/backend/README.md`: setup, seeding, configuration and the duplicate-merging rule.
 
 When you add or change commands or layout, update the Commands and Architecture sections below so they match what actually exists.
