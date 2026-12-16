@@ -103,6 +103,24 @@ The user accepted the suggested defaults for the remaining open questions. They 
 - **Temporary exception (user decision):** seed data stays in the root (`sample_listings.json`, `data/demo_listings.json`), and the backend reads it through `HS_SAMPLE_PATH` and `HS_DEMO_PATH`. Refactor after the MVP (see "Post-MVP refactors").
 - Captured in `add-listing-data` design D-0, the change 3 design D-8, the split-readiness checks in the tasks, and `CLAUDE.md`.
 
+## Phase 1 acceptance check (2026-12-16)
+
+Walked through `TASK.md` acceptance criteria 1–10 at the end of `add-search-ui`: all met, with no blocking gaps.
+1. Runs locally: `make setup env migrate seed dev`, checked on a clean copy of the tree.
+2. Seed loads sample plus demo data; `make seed-sample` skips the demo data.
+3. Interactive filters return ranked, paginated results (browser check: apply, sort, paginate, back/forward, shared URL).
+4. Client validation (inverted range, non-numbers) and server errors shown on their field (inverted range and unknown city through the URL, page out of range).
+5. Reset clears the inputs and the URL, also from the no-results state.
+6. Loading skeletons, a no-results state with Reset, and an error state with "Try again" (checked with the backend stopped and restarted).
+7. The Search Assistant panel is visible, badged "Coming in Phase 2", and inert: no typing, no submit, no request.
+8. No assistant code, route, table or data exists (only `/api/listings` and `/api/cities`, asserted by a test).
+9. Responsive: sidebar from `lg`, stacked below, no horizontal scroll at 375px.
+10. `make lint test build check-secrets` passes (226 backend and 141 frontend tests).
+
+Not gaps, but worth doing next:
+- Commit the browser check as an automated end-to-end suite (e.g. Playwright against a seeded backend); today it's a manual run.
+- Copy text (open question 26) is written and can be refined in review.
+
 ## Ideas for later
 
 ### Duplicate matching (beyond the simple Phase 1 key)
