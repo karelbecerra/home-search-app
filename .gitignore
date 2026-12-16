@@ -37,3 +37,6 @@ dist/
 # SQLite
 *.db
 *.sqlite3
+
+# Vercel CLI project link
+.vercel

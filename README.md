@@ -77,7 +77,7 @@ A real assistant would be a separate, future proposal (see `assessment/TODO.md`,
 ### Repository layout
 
 ```
-./                 README, CLAUDE.md, root Makefile
+./                 README, CLAUDE.md, root Makefile, vercel.json + .vercelignore (deployment)
   assessment/                brief (TASK.md, APP.md), TODO.md, PRINCIPLES.md, RELEVANCE.md, visual reference
   data/sample_listings.json  official sample feed (never edited)
   data/demo_listings.json    42 recent demo listings (dates relative to the seed day)
@@ -105,6 +105,56 @@ There are no user accounts. The API key authenticates the **frontend server**, n
 - **Pages:** a Content Security Policy (`connect-src 'self'`, `frame-ancestors 'none'`, …), `nosniff`, a strict referrer policy, `X-Frame-Options: DENY`.
 
 Details: [backend security](app/backend/README.md#security) and [frontend proxy](app/frontend/README.md#how-it-works).
+
+## Deploy (Vercel)
+
+Live: **https://home-search-app-nu.vercel.app**
+
+The whole app deploys as **one self-contained Vercel project** with [Vercel Services](https://vercel.com/docs/services) (beta), configured in the root [`vercel.json`](vercel.json). There's no external database (change `add-vercel-deployment`, `assessment/TODO.md` D10).
+
+```
+ Browser ──▶ web  (app/frontend, Next.js, public at /)
+               │  /api/listings, /api/cities: X-API-Key, BACKEND_API_URL from a service binding
+               ▼
+             api  (app/backend, FastAPI, internal only: no public route)
+               │
+             home_search.db  (built at deploy time, bundled, opened read-only)
+```
+
+- **Only the frontend is public.** The single rewrite routes every path to `web`. `api` has no public URL; Next.js reaches it through a service binding that Vercel injects as `BACKEND_API_URL`. The proxy resolves its fixed paths under that URL. The API key is still required: a binding hides the backend, it doesn't authenticate.
+- **The database is built at deploy time.** The backend's build script (`[tool.vercel.scripts] build` in `app/backend/pyproject.toml`) runs `python -m home_search_api.ingest.build_db`: migrations, then the full seed. The resulting SQLite file ships with the function, and `HS_DATABASE_READ_ONLY=true` opens it read-only and immutable (function filesystems are read-only). Demo dates are relative to the deploy date; redeploy to refresh them. An invalid dataset fails the build, and the previous deployment stays live.
+- **Nothing local is uploaded by mistake.** The root `.vercelignore` excludes `.env*` files (except `.env.example`), `*.db`, dependencies, build output and the planning folders.
+
+### Environment variables (Vercel project, Production and Preview)
+
+| Variable | Value |
+| --- | --- |
+| `HS_API_KEYS` | a new key from `make secret` (not your local one), stored as sensitive |
+| `BACKEND_API_KEY` | the same key |
+| `HS_DATABASE_READ_ONLY` | `true` |
+
+`BACKEND_API_URL` is not set by hand; the binding provides it.
+
+### Deploy
+
+```bash
+vercel login
+vercel link                                   # from the repository root, once
+KEY=$(make -s secret)
+for t in production preview; do
+  printf %s "$KEY" | vercel env add HS_API_KEYS $t --sensitive
+  printf %s "$KEY" | vercel env add BACKEND_API_KEY $t --sensitive
+  printf true      | vercel env add HS_DATABASE_READ_ONLY $t
+done
+vercel deploy                                 # preview; then check it (below)
+vercel deploy --prod
+```
+
+`vercel link` also connects the GitHub repository, so pushes deploy automatically: `main` goes to production and other branches get previews. Preview deployments are behind Vercel Authentication; check them with `vercel curl`.
+
+Check a deployment (`URL` is its address): `curl $URL/api/cities` lists cities, `curl "$URL/api/listings?city=Vienna"` returns listings, and `curl $URL/v1/cities` and `curl $URL/health` are answered by the frontend (404 page), not by the API.
+
+**Fallback without Services:** create two Vercel projects from this repo, with Root Directory `app/backend` and `app/frontend`. Give the backend the `HS_*` variables, and the frontend `BACKEND_API_KEY` plus `BACKEND_API_URL` set to the backend project's URL. No code changes; the backend is then public but key-protected, as in local dev.
 
 ## Trade-offs
 

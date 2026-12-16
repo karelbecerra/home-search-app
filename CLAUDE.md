@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository state
 
-Phase 1 was built incrementally as three OpenSpec changes, now archived in `openspec/changes/archive/`: `add-listing-data` (backend foundation, ingest, seed), then `add-listing-search-api` (search API, API-key security), then `add-search-ui` (Next.js UI, proxy, Phase 2 preview). A fourth change, `refine-relevance-scoring` (relevance v2: asymmetric budget fit with a tolerance band, the optional `near` location signal, a weights table, and the target-within-price-range check; `assessment/TODO.md` D9), is archived there too. Phase 1 is complete: the backend in `app/backend/` (data model, ingest, seed, `/health`, and the API-key protected search API `/v1/listings`, `/v1/cities`) and the Next.js UI in `app/frontend/` (search page, same-origin proxy, Phase 2 preview). The current requirements live in the main specs under `openspec/specs/` (`listing-ingestion`, `listing-search`, `api-access-control`, `search-api-proxy`, `search-ui`, `search-assistant-preview`). New work starts as a new change (`/opsx:propose`); `openspec list` shows active changes.
+Phase 1 was built incrementally as three OpenSpec changes, now archived in `openspec/changes/archive/`: `add-listing-data` (backend foundation, ingest, seed), then `add-listing-search-api` (search API, API-key security), then `add-search-ui` (Next.js UI, proxy, Phase 2 preview). A fourth change, `refine-relevance-scoring` (relevance v2: asymmetric budget fit with a tolerance band, the optional `near` location signal, a weights table, and the target-within-price-range check; `assessment/TODO.md` D9), is archived there too. Phase 1 is complete: the backend in `app/backend/` (data model, ingest, seed, `/health`, and the API-key protected search API `/v1/listings`, `/v1/cities`) and the Next.js UI in `app/frontend/` (search page, same-origin proxy, Phase 2 preview). The current requirements live in the main specs under `openspec/specs/` (`listing-ingestion`, `listing-search`, `api-access-control`, `search-api-proxy`, `search-ui`, `search-assistant-preview`, `hosting`). A fifth change, `add-vercel-deployment` (one Vercel project with Services, database built at deploy time and served read-only; `assessment/TODO.md` D10), is archived there too; the app is live at https://home-search-app-nu.vercel.app. New work starts as a new change (`/opsx:propose`); `openspec list` shows active changes.
 
 The assessment brief and planning docs live in `assessment/`:
 - `assessment/TASK.md`: the implementation brief and binding scope. It covers Phase 1 end to end and the Phase 2 visual preview.
@@ -20,7 +20,8 @@ Seed data lives in `data/`:
 
 Other root files:
 - `openspec/`: OpenSpec spec-driven workflow (`schema: spec-driven`). `openspec/specs/` holds the main specs, updated when a change is archived; `openspec/changes/archive/` keeps the archived changes with their proposals, designs and tasks.
-- `README.md` (root) and `app/backend/README.md`: setup, seeding, configuration and the duplicate-merging rule.
+- `README.md` (root) and `app/backend/README.md`: setup, seeding, configuration, the duplicate-merging rule and the Vercel deployment ("Deploy (Vercel)").
+- `vercel.json` and `.vercelignore`: deployment orchestration (Vercel Services). `web` = `app/frontend` (the only public service), `api` = `app/backend` (internal, reached through a binding injected as `BACKEND_API_URL`). `.vercelignore` keeps `.env*` and `*.db` out of uploads and must keep `data/` (the build seeds from it).
 
 When you add or change commands or layout, update the Commands and Architecture sections below so they match what actually exists.
 
@@ -33,7 +34,7 @@ When you add or change commands or layout, update the Commands and Architecture 
 ## Repository layout (split-ready monorepo)
 
 ```
-./            README.md, CLAUDE.md, root Makefile, data/ (sample and demo listings), openspec/
+./            README.md, CLAUDE.md, root Makefile, vercel.json + .vercelignore (deploy), data/ (sample and demo listings), openspec/
 assessment/   brief and planning docs (TASK.md, APP.md, TODO.md, PRINCIPLES.md, RELEVANCE.md, home-search-demo.html)
 app/backend/  FastAPI service, Python package `home_search_api`   (future repo: home-search-api)
 app/frontend/ Next.js app                                          (future repo: home-search-web)
@@ -55,6 +56,7 @@ Backend (`cd app/backend`, uv; each `make` target wraps the command next to it; 
 - `uv run alembic revision --autogenerate -m "msg"`: new migration after changing `home_search_api/models.py`
 - `make seed` / `uv run python -m home_search_api.ingest.seed`: load `data/sample_listings.json` plus `data/demo_listings.json` (idempotent, atomic)
 - `make seed-sample` / `uv run python -m home_search_api.ingest.seed --no-demo`: sample data only (removes demo rows)
+- `make build-db` / `uv run python -m home_search_api.ingest.build_db`: migrate + full seed in one step; the Vercel build script (`[tool.vercel.scripts] build`)
 - `make secret`: print a new API key; the app refuses to start without one, so put it in `app/backend/.env` as `HS_API_KEYS=<key>` (seed and migrations don't need it)
 - `make dev` / `HS_ENABLE_DOCS=true uv run fastapi dev home_search_api/main.py --host 127.0.0.1`: dev server on port 8000, docs at `/docs`
 - `make test` / `uv run pytest`: all tests
@@ -74,6 +76,8 @@ Root (orchestration; delegates to the components, plus the cross-component `env`
 - `make dev`: both servers (backend :8000, frontend :3000); Ctrl-C stops both
 - `make test`, `make lint` (ruff, mypy, eslint, tsc), `make build` (frontend), `make check-secrets`
 - per component: `make dev-backend`, `make dev-frontend`, `make test-backend`, `make test-frontend`, `make lint-backend`, `make lint-frontend`, `make seed-sample`, `make secret`
+
+Deploy (Vercel, from the root; details in the root README "Deploy (Vercel)"): `vercel deploy` (preview), `vercel deploy --prod`. Project env vars: `HS_API_KEYS` and `BACKEND_API_KEY` (one key), `HS_DATABASE_READ_ONLY=true`.
 
 Manual API check: `KEY=$(grep ^HS_API_KEYS= app/backend/.env | cut -d= -f2 | cut -d, -f1)`, then `curl -H "X-API-Key: $KEY" "127.0.0.1:8000/v1/listings?targetBudget=500000"`.
 
@@ -100,9 +104,9 @@ The phase boundary is by **feature**, not by layer. Phase 1 is full stack. Every
 ## Architecture guidance
 
 - Backend as built (`app/backend/home_search_api`):
-  - `config.py`: settings with the `HS_` prefix; relative paths resolve against `app/backend/`.
-  - `db.py` and `models.py`: a single `listings` table holding raw records plus `property_key`, `is_canonical` and `is_demo`.
-  - `ingest/`: `records.py` (strict Pydantic validation; the plain `ListingRecord` dataclass), pure `normalize.py` and `merge.py`, `loader.py` (collects all errors, converts `listedDaysAgo`), and `seed.py` (one transaction, recomputes canonical flags).
+  - `config.py`: settings with the `HS_` prefix; relative paths resolve against `app/backend/`. `HS_DATABASE_READ_ONLY` makes the API open the SQLite file read-only and immutable, and refuse to start if it is missing (deployments).
+  - `db.py` and `models.py`: a single `listings` table holding raw records plus `property_key`, `is_canonical` and `is_demo`. `make_engine(url, read_only=…)`.
+  - `ingest/`: `records.py` (strict Pydantic validation; the plain `ListingRecord` dataclass), pure `normalize.py` and `merge.py`, `loader.py` (collects all errors, converts `listedDaysAgo`), `seed.py` (one transaction, recomputes canonical flags) and `build_db.py` (migrate + seed, the deploy-time build).
   - `search/`: `core.py` (pure `filter_listings`, `score`, `sort_scored`, `paginate`; scoring constants live here), `repo.py` (canonical rows, `alsoListedOn`, city names) and `service.py` (domain checks in the fixed order `invalid_price_range`, `target_budget_outside_range`, `unknown_city`, `unknown_location` (resolves the `near` anchor), `page_out_of_range`, then the core).
   - `api/`: `routes.py` (the `/v1` router; `get_today` is the dependency tests override to freeze time), `schemas.py` (query model with `extra=forbid` and camelCase response models), `security.py` (the `X-API-Key` router dependency) and `errors.py` (the `{error: {code, message, field, details}}` envelope for every failure).
   - `main.py`: `create_app(settings)` checks the serving config (`check_serving_config`), keeps docs off unless `HS_ENABLE_DOCS`, adds CORS only for explicit origins, and adds `nosniff`, `no-store` on `/v1`, and a request log without headers or query values.
@@ -110,7 +114,7 @@ The phase boundary is by **feature**, not by layer. Phase 1 is full stack. Every
 - Backend: keep filter, score and paginate logic as pure functions over listing records, separate from FastAPI routes and SQLAlchemy queries, so the core logic can be unit-tested without HTTP or a DB. Routes validate input (Pydantic), call the core, and map domain errors to 4xx responses with a clear message.
 - Security model (server-side proxy, `assessment/TODO.md` D5): the browser never calls FastAPI. It calls only same-origin Next.js route handlers (`/api/listings`, `/api/cities`), which forward to FastAPI `/v1` with `X-API-Key`, read from server-only env vars (`BACKEND_API_URL`, `BACKEND_API_KEY`). Never add a `NEXT_PUBLIC_` API URL or key, and never enable backend CORS for the app (`HS_CORS_ORIGINS` stays empty). Every new backend data route goes under the `/v1` router, so it's key-protected by default.
 - Frontend as built (`app/frontend/src`). Next.js 16 with Cache Components: read the bundled docs in `node_modules/next/dist/docs/` before using Next APIs (`app/frontend/AGENTS.md`); e.g. route handlers can't export `dynamic`, and `useSearchParams` needs a `Suspense` boundary.
-  - `lib/server/backend.ts`: the proxy (`server-only`). `forward(endpoint, request, env, …)` uses fixed backend paths, a query-parameter allowlist (`ALLOWED_LISTING_PARAMS`; update it when the API gains a parameter), `redirect: "error"`, a 5 s timeout and `no-store`. 200/400/422 pass through; other statuses → 502, timeout → 504. `app/api/{listings,cities}/route.ts` only call it.
+  - `lib/server/backend.ts`: the proxy (`server-only`). `forward(endpoint, request, env, …)` uses fixed backend paths (resolved under `BACKEND_API_URL`, keeping its path prefix), a query-parameter allowlist (`ALLOWED_LISTING_PARAMS`; update it when the API gains a parameter), `redirect: "error"`, a 5 s timeout and `no-store`. 200/400/422 pass through; other statuses → 502, timeout → 504. `app/api/{listings,cities}/route.ts` only call it.
   - `lib/search/`: `types.ts` (hand-maintained mirror of the backend contract), `url.ts` (URL ⇄ `AppliedSearch`; lenient parse, canonical order, defaults omitted), `validate.ts` (client rules mirroring the server), `format.ts`. All pure and unit-tested.
   - `lib/api.ts`: the only browser `fetch` (`ApiRequestError` with `isValidation`); `lib/use-listings.ts` (abort + stale-result guard, derived loading, `retry`), `lib/use-cities.ts`.
   - `components/SearchExperience.tsx`: the client boundary. The URL is the applied search; every action `router.push`es a new URL and focuses the results heading. `FilterPanel` holds the draft and is remounted (keyed by the applied filters) when the URL changes. Server field errors (`error.field`) are shown on that input.

@@ -1,0 +1,29 @@
+# Vercel upload rules (change add-vercel-deployment). Gitignore syntax.
+# Never upload secrets or local databases: the API key lives only in Vercel env vars, and the
+# database is built at deploy time (app/backend: [tool.vercel.scripts] build).
+**/.env
+**/.env.*
+!**/.env.example
+**/*.db
+**/*.db-journal
+**/*.sqlite3
+
+# Dependencies, build output and caches (rebuilt by Vercel)
+**/node_modules
+**/.next
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+**/.mypy_cache
+**/*.tsbuildinfo
+**/coverage
+.git
+.DS_Store
+
+# Not needed to build or run the app. data/ must stay: the backend build seeds from it.
+/.claude
+/assessment
+/openspec
+/review
+/app/backend/tests

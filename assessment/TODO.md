@@ -133,6 +133,13 @@ The user accepted the suggested defaults for the remaining open questions. They 
   - The recency weight was still not raised for the stale sample data (D3).
 - **Checked:** `make lint test build check-secrets` passes (280 backend and 170 frontend tests).
 
+### D10. Deploy as one self-contained Vercel project (2026-12-16)
+- **Decision:** change `add-vercel-deployment`. One Vercel project with Services (beta), root `vercel.json`: `web` (`app/frontend`) is the only public service; `api` (`app/backend`) is internal, and Next.js reaches it through a service binding injected as `BACKEND_API_URL`. The API key stays required (D5); the binding hides the backend but doesn't authenticate.
+- **Database:** built at deploy time by `python -m home_search_api.ingest.build_db` (migrate + seed, the backend's `[tool.vercel.scripts] build`), bundled with the function, opened read-only and immutable (`HS_DATABASE_READ_ONLY=true`). Demo dates follow the deploy date (D4). Not committed to git.
+- **Proxy:** fixed paths resolve under the base URL, keeping its path prefix.
+- **Uploads:** root `.vercelignore` excludes `.env*` and `*.db`. Production uses a new key, stored only in Vercel env vars.
+- Rejected: two projects (public backend, two deploys; kept as the documented fallback), a committed prebuilt database (stale dates, drift), a hosted database (not needed for read-only data).
+
 ## Phase 1 acceptance check (2026-12-16)
 
 Walked through `TASK.md` acceptance criteria 1–10 at the end of `add-search-ui`: all met, with no blocking gaps.
