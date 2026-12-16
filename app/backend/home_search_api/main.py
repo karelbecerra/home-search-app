@@ -33,7 +33,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     check_serving_config(settings)  # refuse to start with missing or weak keys
 
-    engine = make_engine(settings.database_url)
+    engine = make_engine(settings.database_url, read_only=settings.database_read_only)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:

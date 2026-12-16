@@ -25,6 +25,7 @@ make dev        # http://127.0.0.1:8000/health -> {"status": "ok"}, docs at /doc
 | `migrate` | `uv run alembic upgrade head` | Create or upgrade the schema |
 | `seed` | `uv run python -m home_search_api.ingest.seed` | Load the sample and demo datasets |
 | `seed-sample` | `… seed --no-demo` | Load only `sample_listings.json` and remove demo rows |
+| `build-db` | `uv run python -m home_search_api.ingest.build_db` | Migrate, then seed sample and demo data, in one step (the deploy-time build) |
 | `dev` | `HS_ENABLE_DOCS=true uv run fastapi dev home_search_api/main.py --host 127.0.0.1` | Dev server with reload (localhost only, docs on) |
 | `secret` | `python -c "import secrets; print(secrets.token_urlsafe(32))"` | Print a new 43-character API key |
 | `test` | `uv run pytest` | Run all tests |
@@ -42,6 +43,7 @@ Settings come from environment variables with the `HS_` prefix, or from a `.env`
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `HS_DATABASE_URL` | `sqlite:///./home_search.db` | Database. The file is gitignored. |
+| `HS_DATABASE_READ_ONLY` | `false` | Open the SQLite file read-only and immutable (no writes, no journal or lock files), for a read-only filesystem such as Vercel. The API refuses to start if the file is missing. The seed and migrations ignore it. |
 | `HS_SAMPLE_PATH` | `../../data/sample_listings.json` | Official sample feed (read only, never modified) |
 | `HS_DEMO_PATH` | `../../data/demo_listings.json` | Recent demo listings |
 | `HS_API_KEYS` | *(none: required to serve)* | Comma-separated API keys, each 32+ characters. Several keys allow rotation. |
@@ -76,6 +78,14 @@ uv run python -m home_search_api.ingest.seed --no-demo  # sample only
    ```
 
 Seeding is idempotent: a second run on the same day changes nothing.
+
+### One-step build (deployments)
+
+```bash
+make build-db   # uv run python -m home_search_api.ingest.build_db: alembic upgrade head, then the full seed
+```
+
+It is idempotent and exits non-zero when the seed fails. On Vercel it runs as the build script (`[tool.vercel.scripts] build` in `pyproject.toml`): the database is created at deploy time, bundled with the API function, and served with `HS_DATABASE_READ_ONLY=true`. Demo dates are therefore relative to the deploy date. See the root README, "Deploy (Vercel)".
 
 ### Demo dataset
 
@@ -144,6 +154,7 @@ home_search_api/
     merge.py          canonical choice per group (pure)
     loader.py         read and validate datasets, convert listedDaysAgo
     seed.py           the seed command
+    build_db.py       migrate + seed in one step (deploy-time build)
 alembic/versions/     migrations (Alembic is the source of truth for the schema)
 tests/                pytest. Logic tests use their own fixtures; only test_demo_data.py reads the demo file.
 ```

@@ -11,7 +11,16 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 # so commands behave the same whatever the current working directory is.
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 
+SQLITE_PREFIX = "sqlite:///"
+
 MIN_API_KEY_LENGTH = 32
+
+
+def sqlite_file(database_url: str) -> Path | None:
+    """The file of a SQLite file URL; None for in-memory or other databases."""
+    if database_url.startswith(SQLITE_PREFIX) and database_url != f"{SQLITE_PREFIX}:memory:":
+        return Path(database_url.removeprefix(SQLITE_PREFIX))
+    return None
 
 
 class ConfigError(Exception):
@@ -34,6 +43,9 @@ class Settings(BaseSettings):
     )
 
     database_url: str = "sqlite:///./home_search.db"
+    # Serve the database read-only and immutable (change add-vercel-deployment): for a database
+    # built at deploy time on a read-only filesystem. The seed and migrations ignore it.
+    database_read_only: bool = False
     # Temporary cross-boundary exception (design D-0): seed data lives in the repo root
     # until the post-MVP refactor moves it into this component.
     sample_path: Path = Path("../../data/sample_listings.json")
@@ -52,11 +64,9 @@ class Settings(BaseSettings):
     @field_validator("database_url")
     @classmethod
     def _resolve_sqlite_path(cls, value: str) -> str:
-        prefix = "sqlite:///"
-        if value.startswith(prefix) and value != f"{prefix}:memory:":
-            path = Path(value.removeprefix(prefix))
-            if not path.is_absolute():
-                return f"{prefix}{(BACKEND_DIR / path).resolve()}"
+        path = sqlite_file(value)
+        if path is not None and not path.is_absolute():
+            return f"{SQLITE_PREFIX}{(BACKEND_DIR / path).resolve()}"
         return value
 
     @field_validator("api_keys", "cors_origins", mode="before")
@@ -82,6 +92,13 @@ def check_serving_config(settings: Settings) -> None:
         )
     if any(origin == "*" for origin in settings.cors_origins):
         raise ConfigError("HS_CORS_ORIGINS must list explicit origins; '*' is not allowed.")
+    if settings.database_read_only:
+        path = sqlite_file(settings.database_url)
+        if path is not None and not path.is_file():
+            raise ConfigError(
+                f"HS_DATABASE_READ_ONLY is set but the database file {path} does not exist "
+                "(build it with `make build-db`)."
+            )
 
 
 @lru_cache

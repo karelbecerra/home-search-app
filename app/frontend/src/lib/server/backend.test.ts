@@ -72,6 +72,33 @@ describe("forward", () => {
     expect(Object.fromEntries(t.calls[0].url.searchParams)).toEqual({ near: "22180" });
   });
 
+  it.each([
+    ["http://127.0.0.1:8000", "http://127.0.0.1:8000/v1/listings?city=Vienna"],
+    ["http://127.0.0.1:8000/", "http://127.0.0.1:8000/v1/listings?city=Vienna"],
+    ["https://internal.example/svc/api", "https://internal.example/svc/api/v1/listings?city=Vienna"],
+    ["https://internal.example/svc/api/", "https://internal.example/svc/api/v1/listings?city=Vienna"],
+    ["https://internal.example/svc/?x=1#f", "https://internal.example/svc/v1/listings?city=Vienna"],
+  ])("resolves the fixed path under the base URL %s", async (base, expected) => {
+    const t = setup(() => json(200, OK));
+    const env = { ...ENV, BACKEND_API_URL: base };
+    await forward("listings", request("?city=Vienna"), env, t.fetchImpl, t.logger);
+    expect(t.calls[0].url.toString()).toBe(expected);
+  });
+
+  it("keeps the fixed path when the request tries to steer it", async () => {
+    const t = setup(() => json(200, OK));
+    const env = { ...ENV, BACKEND_API_URL: "https://internal.example/svc" };
+    await forward(
+      "listings",
+      new Request("http://localhost:3000/api/listings/../../admin?city=//evil.example/x"),
+      env,
+      t.fetchImpl,
+      t.logger,
+    );
+    const sent = t.calls[0].url;
+    expect(sent.origin + sent.pathname).toBe("https://internal.example/svc/v1/listings");
+  });
+
   it("forwards nothing to the cities endpoint", async () => {
     const t = setup(() => json(200, { items: ["Vienna"] }));
     const res = await forward("cities", request("?city=Vienna"), ENV, t.fetchImpl, t.logger);

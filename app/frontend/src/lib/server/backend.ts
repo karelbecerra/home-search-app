@@ -91,7 +91,12 @@ function backendUrl(endpoint: Endpoint, base: string, params: URLSearchParams): 
     return null;
   }
   if (origin.protocol !== "http:" && origin.protocol !== "https:") return null;
-  const url = new URL(PATHS[endpoint], origin);
+  // Resolve the fixed path under the base URL, keeping its path prefix (a Vercel service
+  // binding URL may have one): `https://h/svc` → `https://h/svc/v1/listings`.
+  origin.search = "";
+  origin.hash = "";
+  if (!origin.pathname.endsWith("/")) origin.pathname += "/";
+  const url = new URL(PATHS[endpoint].slice(1), origin);
   url.search = params.toString();
   return url;
 }
