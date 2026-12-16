@@ -1,16 +1,35 @@
-Build a clean, responsive frontend prototype for a hybrid real estate home-search application.
+Build a clean, responsive, end-to-end hybrid real estate home-search application.
 
 ## Objective
 
-Create a visual demo of a home-search experience combining traditional filters and a future conversational Search Assistant.
+Create a working home-search experience that combines traditional filters, backed by a real API and database, with a future conversational Search Assistant.
 
-The application will be developed in two distinct phases.
+The application will be developed in two distinct phases. `APP.md` defines the product problem, the data model and the search requirements that Phase 1 must satisfy.
 
-## Phase 1 — Traditional Search UI (Implement now)
+## Phase 1 — Traditional Search (Implement now, end to end)
 
-Build the frontend view for traditional property search.
+Phase 1 is a complete full-stack slice: UI → API → database.
 
-Include:
+### Backend
+
+- A FastAPI service backed by SQLite (SQLAlchemy 2.0 models, Alembic migrations).
+- A seed command that loads `sample_listings.json` into the database. It must be idempotent: running it twice must not duplicate rows.
+- Listing identity is `(source, id)`, because `id` is only unique per source.
+- A search endpoint that supports:
+  - Filters: `city`, `minPrice`, `maxPrice`, `minBedrooms`, and `keyword` (matched against the description).
+  - `targetBudget`, used together with listing recency to compute a relevance score. The scoring formula is your design: keep it sensible and explain it in the README.
+  - Sorting: Relevance (score), Price and Newest (`listedDate`). Ties must be broken deterministically.
+  - Pagination: `page` and `pageSize`. The response includes total count and total pages.
+- Deliberate validation with clear error responses (not crashes, silent empty results or wrong data), for example:
+  - `minPrice` greater than `maxPrice`
+  - negative prices or bedrooms
+  - `pageSize` of zero or less, or `page` below 1
+  - a city with no matches
+- Keep the filtering and scoring logic in plain functions that can be tested without HTTP or the database.
+- A test suite for the core logic and the API, covering: no matches, tied scores, invalid filter values and pagination boundaries.
+
+### Frontend
+
 - Header with application name, "Home Search".
 - Search page title and short description.
 - Filter panel with:
@@ -23,15 +42,14 @@ Include:
 - Apply Filters button.
 - Reset Filters button.
 - Results section with:
-  - Results heading
+  - Results heading with result count
   - Sort dropdown with Relevance, Price and Newest
-  - Property card layout structure
-  - Pagination controls
-  - Empty state when no listing data is available
-
-Use standard React state to manage filter inputs and reset actions.
-
-The view should be ready for future API integration.
+  - Property cards for the current page, showing at minimum address, price, bedrooms and relevance score
+  - Pagination controls showing the current page, with the ability to move between pages
+  - Loading state, no-results state and error state (including validation errors returned by the API)
+- Filter inputs and reset actions use standard React state.
+- Client-side validation mirrors the server rules (e.g. minimum price <= maximum price) for fast feedback. The server remains the source of truth.
+- All listing data comes from the API. The frontend must not import `sample_listings.json` or hard-code listings.
 
 ## Phase 2 — Search Assistant (Visual preview only)
 
@@ -49,47 +67,32 @@ MANDATORY:
 - Do not implement AI or LLM integrations.
 - Do not implement agent behavior.
 - Do not implement hidden or dormant assistant logic.
-- Do not create assistant API endpoints.
+- Do not create assistant API endpoints, backend services, database tables or data.
 - Do not add a toggle that enables the assistant.
 
 The assistant exists exclusively as a visual preview of a future improvement.
 
 ## Strict Scope
 
-This task is FRONTEND VIEW ONLY.
+In scope: everything listed under Phase 1, frontend and backend, plus the Phase 2 visual preview.
 
 Do not create:
-- Backend code
-- API endpoints
-- Databases
-- Authentication
-- Sample listing datasets
-- Mock data
-- Fake property cards
-- Seed data
-- AI integrations
+- Anything that implements or prepares the Search Assistant beyond its static preview (see Phase 2)
+- AI, LLM or NLP integrations
 - External service integrations
-
-Do not import the sample listings JSON file.
-
-The application should display an intentional empty state in the results area, such as:
-"Property listings will appear here when search data is connected."
-
-If useful, use a neutral skeleton illustration to communicate the future card layout without presenting fabricated listings.
+- Mock data, fake property cards or fabricated listings. `sample_listings.json`, loaded into the database through the seed command, is the only listing data.
 
 ## Technology
 
-- React
-- TypeScript
-- CSS or existing project styling conventions
-- Use the existing project setup if available.
-- If no project exists, use Vite with React and TypeScript.
+- Frontend: Next.js (App Router), React, TypeScript, shadcn/ui (Tailwind CSS)
+- Backend: Python, FastAPI, SQLite, SQLAlchemy 2.0, Alembic
+- Python environment and dependencies managed with uv
 
 Keep dependencies minimal.
 
 ## Design
 
-Aim for a modern, polished real estate search interface.
+Aim for a modern, polished real estate search interface. `home-search-demo.html` is the visual reference.
 
 - Light background
 - Deep green or navy accent color
@@ -118,11 +121,10 @@ The Search Assistant should look intentionally unavailable, with a clear "Coming
 
 Phase 1:
 - Users can edit all filter fields.
-- Reset Filters clears the form.
-- Apply Filters validates basic input, including minimum price <= maximum price.
-- Applying filters updates the displayed filter summary locally.
-- No network requests.
-- Results remain in the empty state until real data is integrated.
+- Reset Filters clears the form and reloads the unfiltered results.
+- Apply Filters validates the input (including minimum price <= maximum price) and queries the API.
+- Changing sort or page queries the API and keeps the applied filters.
+- The UI shows loading, no-results and error states appropriately.
 
 Phase 2:
 - All assistant controls remain disabled.
@@ -136,35 +138,39 @@ Phase 2:
   - SearchAssistantPreview
   - FilterPanel
   - ResultsView
+  - PropertyCard
   - Pagination
-- Use TypeScript types for filter state.
+- Use TypeScript types for filter state and API responses.
+- Keep API access in one small client module in the frontend.
 - Use accessible form labels.
 - Use semantic HTML.
 - Avoid unnecessary abstractions.
-- Do not implement future functionality.
+- Do not implement Phase 2 functionality.
 
 ## Acceptance Criteria
 
-1. The application runs locally.
-2. The traditional filter form is interactive.
-3. Filter validation and reset work.
-4. The results area displays a polished empty state.
-5. The Search Assistant is visible and clearly marked as Phase 2.
-6. The Search Assistant cannot be used.
-7. There is no backend, mock data, API integration, or agent implementation.
-8. The interface is responsive.
-9. The project builds successfully.
+1. The application (frontend and backend) runs locally.
+2. The sample listings are loaded into SQLite through the seed command.
+3. The filter form is interactive and returns ranked, paginated results from the API.
+4. Validation works on both client and server, and invalid input produces clear error messages.
+5. Reset works.
+6. Loading, no-results and error states are polished.
+7. The Search Assistant is visible, clearly marked as Phase 2, and cannot be used.
+8. There is no Search Assistant backend, data or agent implementation.
+9. The interface is responsive.
+10. The test suite passes, and the frontend and backend both build and type-check.
 
 ## Deliverables
 
-Implement the frontend files directly in the project.
+Implement the frontend and backend directly in the project.
 
 Add a short README explaining:
-- How to run the application
+- How to set up, seed and run the backend and the frontend
+- How to run the tests
 - What Phase 1 includes
+- The relevance scoring approach and the trade-offs made
 - That Phase 2 is a disabled visual preview
-- Where future API integration can be added
 
-Run the available build and type checks and fix any errors.
+Run the available builds, type checks, linters and tests, and fix any errors.
 
-Keep the implementation focused on the requested visual prototype.
+Keep the implementation focused on Phase 1 end to end plus the Phase 2 visual preview.
