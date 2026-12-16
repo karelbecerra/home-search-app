@@ -2,44 +2,115 @@
 
 A real-estate home search app, built for an assessment in two phases:
 
-- **Phase 1: traditional search, end to end.** A backend that loads MLS listing feeds into SQLite, merges cross-feed duplicates and serves search with filters, relevance scoring, sorting and pagination, plus a Next.js search UI.
+- **Phase 1: traditional search, end to end.** A FastAPI backend loads two MLS listing feeds into SQLite, merges cross-feed duplicates and serves search with filters, relevance scoring, sorting and pagination. A Next.js UI searches it through a server-side proxy.
 - **Phase 2: Search Assistant.** Shown only as a disabled visual preview. No assistant logic exists.
 
-The brief is in [`TASK.md`](TASK.md) and [`APP.md`](APP.md). Decisions and open questions are in [`TODO.md`](TODO.md). The plan is split into OpenSpec changes under [`openspec/changes/`](openspec/changes/).
-
-> **Status:** step 1 of 3 is in place: the backend foundation, data model, ingest with duplicate merging, and seed. Step 2 (search API) and step 3 (UI) follow.
-
-## Repository layout
-
-```
-./                 assessment brief, planning docs, seed data, root Makefile
-  sample_listings.json       official sample feed (read only)
-  data/demo_listings.json    recent demo listings
-  openspec/                  specs and change proposals
-app/
-  backend/         FastAPI service, Python package home_search_api  (future repo: home-search-api)
-  frontend/        Next.js app (step 3)                             (future repo: home-search-web)
-```
-
-The repository is a monorepo that's ready to be split later. Each component under `app/` is self-contained: it has its own manifest and lockfile, Makefile or scripts, README, `.env.example`, `.gitignore` and tests, and it runs from its own folder.
-
-Components never import from each other; they talk only over HTTP. The root `Makefile` only delegates to the components.
-
-There's one temporary exception: the backend seed reads the root data files through `HS_SAMPLE_PATH` and `HS_DEMO_PATH`. See `TODO.md` D8.
+The brief is in [`TASK.md`](TASK.md) and [`APP.md`](APP.md). Decisions and open questions are in [`TODO.md`](TODO.md). The plan was built as three OpenSpec changes under [`openspec/changes/`](openspec/changes/): `add-listing-data`, `add-listing-search-api` and `add-search-ui`.
 
 ## Quick start
 
-Prerequisites: [uv](https://docs.astral.sh/uv/) and `make`.
+Prerequisites: [uv](https://docs.astral.sh/uv/), Node.js 20.9+ with [pnpm](https://pnpm.io/), and `make`.
 
 ```bash
-make setup migrate seed   # install, create the SQLite schema, load sample + demo listings
-make dev-backend          # http://127.0.0.1:8000/health
-make test-backend lint-backend
+make setup env migrate seed   # install both apps, write matching API keys, create and seed the database
+make dev                      # backend on 127.0.0.1:8000, app on http://localhost:3000 (Ctrl-C stops both)
+```
+
+- `make setup` runs `uv sync` in `app/backend` and `pnpm install` in `app/frontend`.
+- `make env` generates one API key and writes `app/backend/.env` (`HS_API_KEYS`) and `app/frontend/.env.local` (`BACKEND_API_URL`, `BACKEND_API_KEY`). It never overwrites an existing file; if only one exists, the other reuses its key. Both files are gitignored.
+- `make seed` loads `sample_listings.json` plus the demo listings in `data/demo_listings.json`; `make seed-sample` loads the official sample only.
+
+Each app also runs on its own from its folder: `cd app/backend && make dev`, and `cd app/frontend && pnpm dev`. See [`app/backend/README.md`](app/backend/README.md) and [`app/frontend/README.md`](app/frontend/README.md).
+
+## Tests and checks
+
+```bash
+make test             # backend pytest + frontend Vitest
+make lint             # ruff, ruff format --check, mypy (strict), eslint, tsc --noEmit
+make build            # production build of the frontend
+make check-secrets    # after a build: the API key and backend URL must not appear in the client bundle
 ```
 
 | Root target | Delegates to |
 | --- | --- |
-| `setup`, `migrate`, `seed`, `seed-sample` | `app/backend` targets with the same names |
+| `setup` | `app/backend` `setup`, then `pnpm install` in `app/frontend` |
+| `migrate`, `seed`, `seed-sample`, `secret` | `app/backend` targets with the same names |
 | `dev-backend`, `test-backend`, `lint-backend` | `app/backend` `dev`, `test`, `lint` |
+| `dev-frontend`, `test-frontend`, `lint-frontend`, `build`, `check-secrets` | `pnpm dev`, `test`, `lint` + `typecheck`, `build`, `check:secrets` in `app/frontend` |
+| `env`, `dev`, `test`, `lint` | cross-component: both apps |
 
-Component details, including configuration, the seed, the demo dataset and the duplicate-merging rule, are in [`app/backend/README.md`](app/backend/README.md).
+What the tests cover, among other things:
+- **Backend:** no matches, tied scores with the deterministic tiebreak, every invalid filter (inverted price range, negatives, `pageSize <= 0`, `page < 1`, unknown city, page past the end), pagination boundaries, duplicate merging, the seed, and the API-key checks.
+- **Frontend:** URL parsing and validation rules, the proxy (allowlist, status mapping, timeouts, no key in logs), and the components: client and server field errors, Apply and Reset, every results state, sort, pagination boundaries, and the assistant preview being inert.
+
+## What Phase 1 includes
+
+- **Search:** filter by city (case-insensitive), minimum and maximum price, minimum bedrooms and a description keyword; an optional target budget; sort by relevance, price (both directions) or newest; pages of 6.
+- **Relevance:** `score = 100 * (0.7 * budgetFit + 0.3 * recency)` with a target budget, `100 * recency` without one. Budget fit falls off linearly with the distance from the budget; recency halves every 30 days since listing. Cards show the score and its parts. The formula, worked examples and the tiebreak chain are in the [backend README](app/backend/README.md#relevance-scoring).
+- **Duplicates:** the same home listed by both feeds is shown once (the newest record wins) with an "Also listed on" hint. See [Duplicate merging](app/backend/README.md#duplicate-merging).
+- **Validation:** the server rejects invalid input with a clear error on the field it concerns and never returns a silent empty or wrong result. The UI checks the same rules before sending, and shows server errors for searches that skip the form (a typed or shared URL).
+- **UI:** a filter sidebar with Apply and Reset, a result count, sort, property cards, pagination, and loading, no-results and error states (with "Try again"). The search lives in the URL, so back, reload and shared links work. It's responsive (one column below `lg`, no horizontal scroll at 375px) and keyboard accessible with visible focus.
+
+## Phase 2: Search Assistant (preview only)
+
+The page shows a "Search Assistant" panel with a **Coming in Phase 2** badge, a short explanation, an example prompt ("Find me a 3-bedroom home in Vienna under $500,000 near Metro.") and a **disabled** input and Send button. It's a static server component: no state, no handlers, no form, no API route, no backend code, tables or data, and no feature flag.
+
+A real assistant would be a separate, future proposal (see `TODO.md`, "Future proposals"). The natural integration points are:
+- a new backend capability under the key-protected `/v1` router (for example, one that turns a prompt into the existing search filters), so the LLM and its credentials stay server-side;
+- a new same-origin proxy route in the frontend (`src/app/api/…`) next to `listings` and `cities`;
+- the existing `SearchExperience` applying the returned filters by pushing a URL, so results, sorting and pagination keep working unchanged.
+
+## Architecture
+
+```
+ Browser                          Next.js server (app/frontend)              FastAPI (app/backend)          SQLite
+┌─────────────────────┐  same    ┌──────────────────────────────┐  X-API-Key ┌──────────────────────────┐  ┌──────────┐
+│ Search page         │  origin  │ /api/listings   /api/cities  │ ─────────▶ │ /v1/listings  /v1/cities │─▶│ listings │
+│  FilterPanel        │ ───────▶ │  allowlist params, fixed     │            │  validate → filter →     │  │ (raw +   │
+│  ResultsView        │ ◀─────── │  paths, 5 s timeout, no-store│ ◀───────── │  score → sort → paginate │  │ canonical│
+│  (URL = search)     │   JSON   │  key from server-only env    │    JSON    │  (pure core functions)   │  │  flags)  │
+└─────────────────────┘          └──────────────────────────────┘            └──────────────────────────┘  └──────────┘
+                                                                                         ▲
+                                                       seed: sample_listings.json + data/demo_listings.json
+```
+
+### Repository layout
+
+```
+./                 assessment brief, planning docs, seed data, root Makefile
+  sample_listings.json       official sample feed (never edited)
+  data/demo_listings.json    42 recent demo listings (dates relative to the seed day)
+  openspec/                  specs and change proposals
+app/
+  backend/         FastAPI service, Python package home_search_api  (future repo: home-search-api)
+  frontend/        Next.js app                                      (future repo: home-search-web)
+```
+
+The repository is a monorepo that's ready to be split. Each component under `app/` is self-contained, with its own manifest and lockfile, Makefile or scripts, README, `.env.example`, `.gitignore` and tests, and runs from its own folder. Components never import from each other; they talk only over HTTP, and the frontend keeps its own TypeScript mirror of the API types. The root `Makefile` only delegates, plus the cross-component `env` and `dev` targets.
+
+There's one temporary exception: the backend seed reads the root data files through `HS_SAMPLE_PATH` and `HS_DEMO_PATH` (`TODO.md` D8).
+
+### Listing data
+
+Listings reach the app only through the backend seed, from exactly two sources: the unchanged `sample_listings.json` and the demo dataset. Demo records store `listedDaysAgo`, which the seed turns into a date, so recency stays meaningful whenever you seed. The frontend never imports either file, and tests use their own fixtures.
+
+## Security model
+
+There are no user accounts. The API key authenticates the **frontend server**, not people (`TODO.md` D5).
+
+- **The key never reaches the browser.** Only the Next.js server holds it, in server-only env vars (no `NEXT_PUBLIC_`). The browser calls same-origin `/api/*` routes; `make check-secrets` scans the build output for the key and URL.
+- **Backend:** every `/v1` route requires `X-API-Key` (constant-time compare, several keys for rotation). The app refuses to start without a strong key or with a `*` CORS origin. No CORS by default, GET only, docs off unless enabled, generic errors, no headers or query values in logs, binds to `127.0.0.1` in dev.
+- **Proxy:** fixed backend paths, a query-parameter allowlist, redirects refused, a timeout, `no-store`, and backend failures mapped to a generic 502/504 so internals don't leak.
+- **Pages:** a Content Security Policy (`connect-src 'self'`, `frame-ancestors 'none'`, …), `nosniff`, a strict referrer policy, `X-Frame-Options: DENY`.
+
+Details: [backend security](app/backend/README.md#security) and [frontend proxy](app/frontend/README.md#how-it-works).
+
+## Trade-offs
+
+- **Filtering in memory.** Each search loads the canonical rows and runs pure Python filter, score, sort and paginate functions. That keeps one readable, well-tested implementation, and it's fast for thousands of listings. The scaling path is SQL `WHERE` clauses for the filters (indexes exist), scoring only the reduced set.
+- **Recency from today.** Scores reflect real freshness and change day to day. The official sample listings (August and September 2026) therefore rank low on recency; the demo data keeps the ranking visibly alive.
+- **Merging duplicates by a simple key.** Normalized address plus city match the known overlaps; fuzzier matching is listed in `TODO.md` "Ideas for later".
+- **Client-side fetching.** Results load in the browser after the page shell, with skeleton cards keeping the layout stable. Server-rendering the first page from the URL is the next speed step.
+- **Validation in two places.** The client mirrors a few simple rules for instant feedback; the server is the source of truth and its errors are always shown.
+- **A shared static key.** Simple and enough for one trusted frontend. Per-client keys, rate limiting and user auth are out of scope for Phase 1.
+- **CSP with `'unsafe-inline'` scripts.** Needed by the plain Next.js setup; a nonce-based policy is the hardening step.

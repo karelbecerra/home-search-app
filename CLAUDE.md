@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository state
 
-Phase 1 is built incrementally as three OpenSpec changes in `openspec/changes/`: `add-listing-data` (backend foundation, ingest, seed), then `add-listing-search-api` (search API, API-key security), then `add-search-ui` (Next.js UI, proxy, Phase 2 preview). The backend in `app/backend/` is complete for Phase 1: data model, ingest, seed, `/health`, and the API-key protected search API (`/v1/listings`, `/v1/cities`). There's no `app/frontend/` yet. Check `openspec list` and each change's `tasks.md` for progress.
+Phase 1 is built incrementally as three OpenSpec changes in `openspec/changes/`: `add-listing-data` (backend foundation, ingest, seed), then `add-listing-search-api` (search API, API-key security), then `add-search-ui` (Next.js UI, proxy, Phase 2 preview). Phase 1 is complete: the backend in `app/backend/` (data model, ingest, seed, `/health`, and the API-key protected search API `/v1/listings`, `/v1/cities`) and the Next.js UI in `app/frontend/` (search page, same-origin proxy, Phase 2 preview). Check `openspec list` and each change's `tasks.md` for progress; the changes are archived in order once reviewed.
 
 - `TASK.md`: the implementation brief and binding scope. It covers Phase 1 end to end and the Phase 2 visual preview.
 - `APP.md`: the product problem and data model. Its search requirements are part of Phase 1.
@@ -54,11 +54,23 @@ Backend (`cd app/backend`, uv; each `make` target wraps the command next to it; 
 - `uv run pytest tests/test_core_score.py::test_score_with_target_budget_spec_example`: a single test
 - `make lint`: `ruff check`, `ruff format --check`, `mypy` (strict); `make format` applies fixes
 
-Root (orchestration; it only delegates to `app/backend`): `make setup migrate seed`, `make seed-sample`, `make secret`, `make dev-backend`, `make test-backend`, `make lint-backend`.
+Frontend (`cd app/frontend`, pnpm; needs `.env.local` with `BACKEND_API_URL` and `BACKEND_API_KEY`, see `.env.example`):
+- `pnpm install`: install dependencies
+- `pnpm dev`: dev server on port 3000 (the backend must be running)
+- `pnpm build` / `pnpm start`: production build and server
+- `pnpm lint`: ESLint; `pnpm typecheck`: `next typegen && tsc --noEmit` (typegen first, because `LayoutProps` and route types are generated)
+- `pnpm test`: all Vitest tests (jsdom); `pnpm test src/components/FilterPanel`: one file; `pnpm test -t "Reset clears"`: tests whose name matches; `pnpm test:watch`
+- `pnpm check:secrets`: after a build, fails if the API key or backend URL appears in `.next/static` or prerendered pages
+
+Root (orchestration; delegates to the components, plus the cross-component `env` and `dev`; `make help` lists them):
+- `make setup env migrate seed`: install both apps, write one shared key to `app/backend/.env` and `app/frontend/.env.local` (only files that are missing), create and seed the database
+- `make dev`: both servers (backend :8000, frontend :3000); Ctrl-C stops both
+- `make test`, `make lint` (ruff, mypy, eslint, tsc), `make build` (frontend), `make check-secrets`
+- per component: `make dev-backend`, `make dev-frontend`, `make test-backend`, `make test-frontend`, `make lint-backend`, `make lint-frontend`, `make seed-sample`, `make secret`
 
 Manual API check: `KEY=$(grep ^HS_API_KEYS= app/backend/.env | cut -d= -f2 | cut -d, -f1)`, then `curl -H "X-API-Key: $KEY" "127.0.0.1:8000/v1/listings?targetBudget=500000"`.
 
-Planned for change 3 (not there yet): the frontend under `app/frontend` with `pnpm dev`, `pnpm build`, `pnpm lint`, `pnpm typecheck`, `pnpm test` (Vitest), plus root `make env`, `make dev`, `make test`, `make lint`, `make build`.
+Proxy check: `curl "localhost:3000/api/listings?city=Vienna"` (no key needed; the Next.js server adds it).
 
 OpenSpec: use `/opsx:propose`, `/opsx:apply` or `/opsx:apply-poc`, `/opsx:archive`, `/opsx:explore`, `/opsx:sync`, `/opsx:update` (skills live in `.claude/skills/openspec-*`). The CLI is `openspec`.
 
@@ -90,8 +102,15 @@ The phase boundary is by **feature**, not by layer. Phase 1 is full stack. Every
   - Tests use fixtures from `tests/factories.py` and a migrated temporary SQLite database from `tests/conftest.py`. `conftest.py` clears `HS_*` env vars, ignores `.env` and sets a test key before importing the app, and provides `make_app` (frozen today) and an authenticated `client`.
 - Backend: keep filter, score and paginate logic as pure functions over listing records, separate from FastAPI routes and SQLAlchemy queries, so the core logic can be unit-tested without HTTP or a DB. Routes validate input (Pydantic), call the core, and map domain errors to 4xx responses with a clear message.
 - Security model (server-side proxy, `TODO.md` D5): the browser never calls FastAPI. It calls only same-origin Next.js route handlers (`/api/listings`, `/api/cities`), which forward to FastAPI `/v1` with `X-API-Key`, read from server-only env vars (`BACKEND_API_URL`, `BACKEND_API_KEY`). Never add a `NEXT_PUBLIC_` API URL or key, and never enable backend CORS for the app (`HS_CORS_ORIGINS` stays empty). Every new backend data route goes under the `/v1` router, so it's key-protected by default.
-- Frontend: put all API calls in one small client module with typed request/response shapes that mirror the backend schemas (`app/backend/README.md` is the API contract). Components receive data and callbacks through props.
-- Suggested components: `Header`, `SearchAssistantPreview`, `FilterPanel`, `ResultsView`, `PropertyCard`, `Pagination`.
+- Frontend as built (`app/frontend/src`). Next.js 16 with Cache Components: read the bundled docs in `node_modules/next/dist/docs/` before using Next APIs (`app/frontend/AGENTS.md`); e.g. route handlers can't export `dynamic`, and `useSearchParams` needs a `Suspense` boundary.
+  - `lib/server/backend.ts`: the proxy (`server-only`). `forward(endpoint, request, env, …)` uses fixed backend paths, a query-parameter allowlist (`ALLOWED_LISTING_PARAMS`; update it when the API gains a parameter), `redirect: "error"`, a 5 s timeout and `no-store`. 200/400/422 pass through; other statuses → 502, timeout → 504. `app/api/{listings,cities}/route.ts` only call it.
+  - `lib/search/`: `types.ts` (hand-maintained mirror of the backend contract), `url.ts` (URL ⇄ `AppliedSearch`; lenient parse, canonical order, defaults omitted), `validate.ts` (client rules mirroring the server), `format.ts`. All pure and unit-tested.
+  - `lib/api.ts`: the only browser `fetch` (`ApiRequestError` with `isValidation`); `lib/use-listings.ts` (abort + stale-result guard, derived loading, `retry`), `lib/use-cities.ts`.
+  - `components/SearchExperience.tsx`: the client boundary. The URL is the applied search; every action `router.push`es a new URL and focuses the results heading. `FilterPanel` holds the draft and is remounted (keyed by the applied filters) when the URL changes. Server field errors (`error.field`) are shown on that input.
+  - `ResultsView` (loading / error / empty / results), `ResultsToolbar`, `PropertyCard`, `ScoreHint`, `Pagination`, `AppliedFiltersSummary`, `PropertyIllustration`, `Header`, `SearchSkeleton`; `components/ui/` holds shadcn primitives (style radix-nova; `cn` comes from the `cn` package).
+  - `SearchAssistantPreview.tsx`: server component, static and disabled; its tests also assert that `src/app/api` holds only `listings` and `cities`.
+  - Theme: palette and shape tokens are CSS variables in `app/globals.css` (`bg-header`, `text-eyebrow`, `rounded-panel`, `shadow-panel`, the `eyebrow` utility); no hex values in components. Security headers (CSP etc.) are in `next.config.ts`.
+  - Tests: `*.test.ts(x)` next to the code; `src/test/fixtures.ts` (`makeListing`, `makePage`), `src/test/navigation.ts` (mock `next/navigation` with `vi.mock("next/navigation", async () => (await import("@/test/navigation")).navigationMock)`), and `SearchExperience` accepts `listingsFetcher` / `citiesFetcher` for injection. `setup.ts` polyfills what Radix Select needs in jsdom.
 
 ## Domain notes
 
