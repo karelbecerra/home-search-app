@@ -14,8 +14,8 @@ from tests.factories import listing
 
 LISTING_FIELDS = {
     "source", "id", "address", "city", "state", "zip", "price", "bedrooms", "bathrooms",
-    "sqft", "listedDate", "status", "description", "score", "budgetFit", "recency",
-    "alsoListedOn",
+    "sqft", "listedDate", "status", "description", "score", "budgetFit", "budgetDelta",
+    "recency", "proximity", "distanceMiles", "alsoListedOn",
 }  # fmt: skip
 
 
@@ -98,6 +98,26 @@ def test_inverted_price_range_is_rejected(sample: TestClient) -> None:
     assert error["code"] == "invalid_price_range"
 
 
+def test_target_above_the_maximum_price_is_rejected(sample: TestClient) -> None:
+    error = _error(sample, 400, maxPrice=400000, targetBudget=500000)
+    assert (error["code"], error["field"]) == ("target_budget_outside_range", "targetBudget")
+
+
+def test_target_below_the_minimum_price_is_rejected(sample: TestClient) -> None:
+    error = _error(sample, 400, minPrice=600000, targetBudget=500000)
+    assert (error["code"], error["field"]) == ("target_budget_outside_range", "targetBudget")
+
+
+def test_target_on_a_bound_is_valid(sample: TestClient) -> None:
+    _get(sample, minPrice=500000, maxPrice=600000, targetBudget=500000)
+    _get(sample, minPrice=400000, maxPrice=500000, targetBudget=500000)
+
+
+def test_inverted_range_is_reported_before_the_target(sample: TestClient) -> None:
+    error = _error(sample, 400, minPrice=600000, maxPrice=400000, targetBudget=500000)
+    assert error["code"] == "invalid_price_range"
+
+
 def test_equal_price_bounds_are_valid(sample: TestClient) -> None:
     assert _ids(_get(sample, minPrice=470000, maxPrice=470000)) == ["A5"]
 
@@ -134,13 +154,23 @@ def test_blank_keyword_is_ignored(sample: TestClient) -> None:
 def test_score_with_target_budget(seeded: Any) -> None:
     client = seeded([listing(source_id="S1", price=450000, listed_date=TODAY)])
     (item,) = _get(client, targetBudget=500000)["items"]
-    assert (item["budgetFit"], item["recency"], item["score"]) == (0.9, 1.0, 93.0)
+    assert (item["budgetFit"], item["budgetDelta"], item["recency"], item["score"]) == (
+        0.877,
+        -0.1,
+        1.0,
+        91.4,
+    )
 
 
 def test_score_without_target_budget(seeded: Any) -> None:
     client = seeded([listing(source_id="S1", listed_date=date(2026, 11, 16))])
     (item,) = _get(client)["items"]
-    assert (item["budgetFit"], item["recency"], item["score"]) == (None, 0.5, 50.0)
+    assert (item["budgetFit"], item["budgetDelta"], item["recency"], item["score"]) == (
+        None,
+        None,
+        0.5,
+        50.0,
+    )
 
 
 def test_price_far_from_target_has_zero_budget_fit(seeded: Any) -> None:
@@ -149,10 +179,80 @@ def test_price_far_from_target_has_zero_budget_fit(seeded: Any) -> None:
     assert item["budgetFit"] == 0
 
 
+def test_over_target_costs_more_than_under(seeded: Any) -> None:
+    client = seeded(
+        [
+            listing(source_id="UNDER", price=450000, listed_date=TODAY),
+            listing(source_id="OVER", price=550000, listed_date=TODAY),
+        ]
+    )
+    items = {i["id"]: i for i in _get(client, targetBudget=500000)["items"]}
+    assert (items["UNDER"]["budgetFit"], items["UNDER"]["budgetDelta"]) == (0.877, -0.1)
+    assert (items["OVER"]["budgetFit"], items["OVER"]["budgetDelta"]) == (0.667, 0.1)
+    assert _ids(_get(client, targetBudget=500000)) == ["UNDER", "OVER"]
+
+
 def test_future_listed_date_has_full_recency(seeded: Any) -> None:
     client = seeded([listing(listed_date=TODAY + timedelta(days=10))])
     (item,) = _get(client)["items"]
     assert item["recency"] == 1.0
+
+
+# --- Location ---
+
+LOCATION_RECORDS = [
+    listing(source_id="V1", city="Vienna", zip="22180", latitude=38.90, longitude=-77.26),
+    listing(source_id="V2", city="Vienna", zip="22180", latitude=38.92, longitude=-77.26),
+    listing(source_id="F1", city="Fairfax", zip="22030", latitude=38.85, longitude=-77.30),
+]
+
+
+def _distances(body: Any) -> dict[str, float | None]:
+    return {item["id"]: item["distanceMiles"] for item in body["items"]}
+
+
+def test_zip_anchor(seeded: Any) -> None:
+    client = seeded(LOCATION_RECORDS)
+    body = _get(client, near="22180")
+    # The anchor is the mean of V1 and V2: 38.91, -77.26, so each is 0.01 degrees (0.7 mi) away.
+    assert _distances(body) == {"V1": 0.7, "V2": 0.7, "F1": 4.7}
+    assert all(item["proximity"] is not None for item in body["items"])
+
+
+def test_city_anchor_ignores_case_and_whitespace(seeded: Any) -> None:
+    client = seeded(LOCATION_RECORDS)
+    assert _distances(_get(client, near=" vienna ")) == _distances(_get(client, near="22180"))
+
+
+def test_location_does_not_filter(sample: TestClient) -> None:
+    body = _get(sample, near="Vienna", pageSize=50)
+    assert body["total"] == _get(sample, pageSize=50)["total"]
+    assert {item["city"] for item in body["items"]} != {"Vienna"}
+
+
+def test_location_combined_with_a_city_filter(sample: TestClient) -> None:
+    body = _get(sample, city="Fairfax", near="22180")
+    assert body["total"] > 0
+    assert all(item["city"] == "Fairfax" for item in body["items"])
+    assert all(item["distanceMiles"] is not None for item in body["items"])
+
+
+@pytest.mark.parametrize("near", ["Atlantis", "99999"])
+def test_unknown_location_is_rejected(sample: TestClient, near: str) -> None:
+    error = _error(sample, 400, near=near)
+    assert (error["code"], error["field"]) == ("unknown_location", "near")
+
+
+def test_blank_location_is_ignored(sample: TestClient) -> None:
+    body = _get(sample, near="   ")
+    assert body == _get(sample)
+    assert all(item["proximity"] is None for item in body["items"])
+
+
+def test_closer_listing_ranks_higher(seeded: Any) -> None:
+    client = seeded(LOCATION_RECORDS)
+    assert _ids(_get(client, near="Fairfax"))[0] == "F1"
+    assert _ids(_get(client, near="22180"))[-1] == "F1"
 
 
 # --- Sorting ---
@@ -263,6 +363,7 @@ def test_misspelled_parameter(sample: TestClient) -> None:
         ("minBedrooms", 21),
         ("city", "x" * 101),
         ("keyword", "x" * 101),
+        ("near", "x" * 101),
         ("sort", "cheapest"),
         ("page", 0),
         ("pageSize", 51),
@@ -281,7 +382,20 @@ def test_boundary_values_are_accepted(sample: TestClient) -> None:
 def test_domain_checks_run_in_a_fixed_order(sample: TestClient) -> None:
     error = _error(sample, 400, minPrice=600000, maxPrice=400000, city="Atlantis", page=99)
     assert error["code"] == "invalid_price_range"
-    assert _error(sample, 400, city="Atlantis", page=99)["code"] == "unknown_city"
+    error = _error(sample, 400, maxPrice=400000, targetBudget=500000, city="Atlantis")
+    assert error["code"] == "target_budget_outside_range"
+    assert _error(sample, 400, city="Atlantis", near="Atlantis")["code"] == "unknown_city"
+    assert _error(sample, 400, near="Atlantis", page=99)["code"] == "unknown_location"
+
+
+def test_score_parts_are_always_present(sample: TestClient) -> None:
+    for item in _get(sample)["items"]:
+        assert {k: item[k] for k in ("budgetFit", "budgetDelta", "proximity", "distanceMiles")} == {
+            "budgetFit": None,
+            "budgetDelta": None,
+            "proximity": None,
+            "distanceMiles": None,
+        }
 
 
 def test_several_invalid_parameters_are_listed(sample: TestClient) -> None:

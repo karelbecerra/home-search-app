@@ -163,8 +163,30 @@ export function FilterPanel({
             />
             <FieldError name="keyword" message={errorFor("keyword")} />
           </div>
+
+          <div>
+            <Label htmlFor="filter-near" className="mb-1 text-xs font-semibold">
+              Near (city or zip)
+            </Label>
+            <Input
+              {...field("near")}
+              list="filter-near-suggestions"
+              autoComplete="off"
+              placeholder="e.g. Vienna or 22180"
+              value={draft.near}
+              onChange={(e) => set("near", e.target.value)}
+              className="h-10 bg-card"
+            />
+            <datalist id="filter-near-suggestions">
+              {cities.map((city) => (
+                <option key={city} value={city} />
+              ))}
+            </datalist>
+            <FieldError name="near" message={errorFor("near")} />
+          </div>
           <p className="text-xs text-muted-foreground">
-            A target budget ranks homes by how close their price is to it.
+            A target budget ranks homes by how close their price is to it; a location ranks closer
+            homes higher. Neither one hides any homes.
           </p>
         </div>
 

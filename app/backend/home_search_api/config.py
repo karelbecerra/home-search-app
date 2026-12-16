@@ -36,7 +36,7 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./home_search.db"
     # Temporary cross-boundary exception (design D-0): seed data lives in the repo root
     # until the post-MVP refactor moves it into this component.
-    sample_path: Path = Path("../../sample_listings.json")
+    sample_path: Path = Path("../../data/sample_listings.json")
     demo_path: Path = Path("../../data/demo_listings.json")
 
     # Security (change add-listing-search-api, design D-6). Comma-separated lists.

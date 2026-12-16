@@ -15,8 +15,8 @@ export default function Home() {
           Find a place that fits.
         </h1>
         <p className="mt-2 max-w-[62ch] text-muted-foreground">
-          Search homes by city, price, bedrooms and keywords. Add a target budget to rank homes by
-          how close they are to it; newer listings rank higher.
+          Search homes by city, price, bedrooms and keywords. Add a target budget or a location to
+          rank homes by price fit or distance; newer listings rank higher.
         </p>
 
         <SearchAssistantPreview />

@@ -1,7 +1,7 @@
 import { formatPrice } from "@/lib/search/format";
 import type { SearchFilters } from "@/lib/search/types";
 
-function chips(filters: SearchFilters): string[] {
+function chips(filters: SearchFilters, nearLabel?: string): string[] {
   const out: string[] = [];
   if (filters.city) out.push(filters.city);
   const { minPrice: min, maxPrice: max } = filters;
@@ -11,11 +11,18 @@ function chips(filters: SearchFilters): string[] {
   if (filters.minBedrooms !== undefined) out.push(`${filters.minBedrooms}+ beds`);
   if (filters.keyword) out.push(`“${filters.keyword}”`);
   if (filters.targetBudget !== undefined) out.push(`Budget ${formatPrice(filters.targetBudget)}`);
+  if (filters.near) out.push(`Near ${nearLabel ?? filters.near}`);
   return out;
 }
 
-export function AppliedFiltersSummary({ filters }: { filters: SearchFilters }) {
-  const items = chips(filters);
+interface AppliedFiltersSummaryProps {
+  filters: SearchFilters;
+  /** How the applied location is named (see `locationLabel`); defaults to the value itself. */
+  nearLabel?: string;
+}
+
+export function AppliedFiltersSummary({ filters, nearLabel }: AppliedFiltersSummaryProps) {
+  const items = chips(filters, nearLabel);
   if (items.length === 0) {
     return <p className="text-xs text-muted-foreground">No filters applied: showing all listings.</p>;
   }

@@ -31,7 +31,10 @@ export interface Listing {
   description: string;
   score: number; // 0-100, one decimal
   budgetFit: number | null; // 0-1; null without a target budget
+  budgetDelta: number | null; // (price - target) / target, e.g. -0.1 = 10% under; null without one
   recency: number; // 0-1
+  proximity: number | null; // 0-1; null without a location (near)
+  distanceMiles: number | null; // miles from the near anchor, one decimal; null without one
   alsoListedOn: string[];
 }
 
@@ -71,6 +74,8 @@ export interface SearchFilters {
   minBedrooms?: number;
   keyword?: string;
   targetBudget?: number;
+  /** A city or 5-digit zip that ranks closer homes higher; never filters. */
+  near?: string;
 }
 
 /** The search that is in the URL and being shown. */
@@ -88,6 +93,7 @@ export interface FilterDraft {
   minBedrooms: string;
   keyword: string;
   targetBudget: string;
+  near: string;
 }
 
 export type FilterField = keyof FilterDraft;
@@ -100,6 +106,7 @@ export const FILTER_FIELDS: readonly FilterField[] = [
   "minBedrooms",
   "keyword",
   "targetBudget",
+  "near",
 ];
 
 export const PAGE_SIZE = 6;

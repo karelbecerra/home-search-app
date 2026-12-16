@@ -76,10 +76,10 @@ def test_order_is_independent_of_input_order(sort: str) -> None:
 
 
 def test_sorting_uses_the_rounded_score() -> None:
-    # Raw scores 91.213 (older) and 91.150 (newer) both display as 91.2. Sorting on the
+    # Raw scores 91.213 (older) and 91.152 (newer) both display as 91.2. Sorting on the
     # rounded value puts the newer listing first, following the visible tiebreak chain.
-    older = score(listing(source_id="OLD", price=500000, listed_date=D1), 500000, TODAY)
-    newer = score(listing(source_id="NEW", price=484880, listed_date=D2), 500000, TODAY)
+    older = score(listing(source_id="OLD", price=500000, listed_date=D1), 500000, None, TODAY)
+    newer = score(listing(source_id="NEW", price=476390, listed_date=D2), 500000, None, TODAY)
     assert older.score == newer.score == 91.2
     assert _order("relevance", [older, newer]) == ["NEW", "OLD"]
 

@@ -18,7 +18,10 @@ export function makeListing(overrides: Partial<Listing> = {}): Listing {
     description: "A fixture home near the park.",
     score: 88.5,
     budgetFit: 0.9,
+    budgetDelta: -0.1,
     recency: 0.8,
+    proximity: null,
+    distanceMiles: null,
     alsoListedOn: [],
     ...overrides,
   };

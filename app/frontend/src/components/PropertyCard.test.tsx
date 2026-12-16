@@ -32,6 +32,22 @@ describe("PropertyCard", () => {
     expect(time).toHaveAttribute("datetime", "2026-12-10");
   });
 
+  it("passes the score parts and the location name to the hint", () => {
+    render(
+      <TooltipProvider>
+        <PropertyCard
+          listing={makeListing({ budgetFit: 0.6, budgetDelta: 0.12, distanceMiles: 2.4, recency: 0.5 })}
+          index={0}
+          today={today}
+          nearLabel="Vienna"
+        />
+      </TooltipProvider>,
+    );
+    expect(
+      screen.getByText("Budget fit 60% (12% over target) · 2.4 mi from Vienna · recency 50%"),
+    ).toBeInTheDocument();
+  });
+
   it("names the other feeds a merged home appears on", () => {
     renderCard(makeListing({ alsoListedOn: ["MLS_B"] }));
     expect(screen.getByText("Also listed on MLS_B")).toBeInTheDocument();
@@ -63,11 +79,41 @@ describe("ScoreHint", () => {
     expect(screen.getByText("Budget fit 90% · recency 42%")).toBeInTheDocument();
   });
 
-  it("explains recency-only ranking without a target budget", () => {
+  it("explains recency-only ranking without a target budget or location", () => {
     renderHint(null);
     expect(screen.getByText(/Based on recency only \(42%\)/)).toHaveTextContent(
-      "Add a target budget to rank by price fit.",
+      "Add a target budget or a location to rank by price fit or distance.",
     );
+  });
+
+  const renderFull = (props: Partial<Parameters<typeof ScoreHint>[0]>) =>
+    render(
+      <TooltipProvider>
+        <ScoreHint score={69} budgetFit={null} recency={0.093} {...props} />
+      </TooltipProvider>,
+    );
+
+  it("shows budget fit with its direction under the target", () => {
+    renderFull({ budgetFit: 0.94, budgetDelta: -0.05 });
+    expect(screen.getByText("Relevance 69")).toBeInTheDocument();
+    expect(screen.getByText("Budget fit 94% (5% under target) · recency 9%")).toBeInTheDocument();
+  });
+
+  it("shows budget fit with its direction over the target", () => {
+    renderFull({ budgetFit: 0.6, budgetDelta: 0.12 });
+    expect(screen.getByText(/12% over target/)).toBeInTheDocument();
+  });
+
+  it("shows the distance from the applied location", () => {
+    renderFull({ distanceMiles: 2.4, nearLabel: "Vienna" });
+    expect(screen.getByText("2.4 mi from Vienna · recency 9%")).toBeInTheDocument();
+  });
+
+  it("combines budget fit, distance and recency", () => {
+    renderFull({ budgetFit: 0.877, budgetDelta: -0.1, distanceMiles: 0.8, nearLabel: "22180" });
+    expect(
+      screen.getByText("Budget fit 88% (10% under target) · 0.8 mi from 22180 · recency 9%"),
+    ).toBeInTheDocument();
   });
 
   it("has a labelled button that explains the formula", () => {
@@ -86,6 +132,13 @@ describe("AppliedFiltersSummary", () => {
     for (const text of ["Vienna", "$300,000 – $500,000", "3+ beds", "“metro”", "Budget $450,000"]) {
       expect(screen.getByText(text)).toBeInTheDocument();
     }
+  });
+
+  it("names the location by its label", () => {
+    const { rerender } = render(<AppliedFiltersSummary filters={{ near: "vienna" }} nearLabel="Vienna" />);
+    expect(screen.getByText("Near Vienna")).toBeInTheDocument();
+    rerender(<AppliedFiltersSummary filters={{ near: "22180" }} />);
+    expect(screen.getByText("Near 22180")).toBeInTheDocument();
   });
 
   it("says when no filters are applied", () => {

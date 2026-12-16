@@ -12,6 +12,25 @@ export const formatNumber = (value: number): string => plain.format(value);
 /** 0.94 -> "94%". */
 export const formatPercent = (fraction: number): string => `${Math.round(fraction * 100)}%`;
 
+/** -0.05 -> "5% under target", 0.12 -> "12% over target", anything under 0.5% -> "on target". */
+export function formatBudgetDelta(delta: number): string {
+  const percent = Math.round(Math.abs(delta) * 100);
+  if (percent === 0) return "on target";
+  return `${percent}% ${delta > 0 ? "over" : "under"} target`;
+}
+
+/**
+ * How to name the applied location: the city's name as the API lists it when it matches
+ * ignoring case ("vienna" -> "Vienna"), otherwise the value as applied (a zip such as "22180").
+ */
+export function locationLabel(near: string, cities: readonly string[]): string {
+  const key = near.trim().toLowerCase();
+  return cities.find((city) => city.toLowerCase() === key) ?? near.trim();
+}
+
+/** 2.4 -> "2.4 mi", 0 -> "0.0 mi". */
+export const formatMiles = (miles: number): string => `${miles.toFixed(1)} mi`;
+
 /** 69 -> "69", 68.6 -> "68.6". */
 export const formatScore = (score: number): string =>
   Number.isInteger(score) ? String(score) : score.toFixed(1);

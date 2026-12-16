@@ -13,6 +13,7 @@ import {
   type SearchFilters,
   type SortKey,
 } from "@/lib/search/types";
+import { locationLabel } from "@/lib/search/format";
 import { parseSearchParams, toHref } from "@/lib/search/url";
 import { useCities } from "@/lib/use-cities";
 import { useListings } from "@/lib/use-listings";
@@ -45,6 +46,8 @@ export function SearchExperience({
   const listings = useListings(applied, listingsFetcher);
   const { cities, failed: citiesFailed } = useCities(citiesFetcher);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const near = applied.filters.near;
+  const nearLabel = near === undefined ? undefined : locationLabel(near, cities);
 
   function go(next: AppliedSearch) {
     router.push(toHref(next), { scroll: false });
@@ -85,6 +88,7 @@ export function SearchExperience({
           onPageChange={onPageChange}
           onRetry={listings.retry}
           onReset={onReset}
+          nearLabel={nearLabel}
         />
       </div>
     </TooltipProvider>
